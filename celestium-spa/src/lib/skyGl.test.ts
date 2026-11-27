@@ -159,7 +159,8 @@ describe('moonState', () => {
     });
 
     it('libration in latitude is north-positive: a Moon far north of the ecliptic shows its south side', () => {
-        let north = DATE, south = DATE, best = [-99, 99];
+        let north = DATE, south = DATE;
+        const best = [-99, 99];
         for (let h = 0; h < 30 * 24; h += 6) {
             const d = new Date(Date.UTC(2026, 10, 1) + h * 3600e3);
             const mlat = Astronomy.Libration(d).mlat;
