@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { lookAt, mat4Identity, mat4Mul, mirrorX, perspectiveShifted, project, transformPoint } from './mat4';
+import { lookAt, mat4Identity, mat4Mul, perspectiveShifted, project, transformPoint } from './mat4';
 import type { Mat4 } from './mat4';
 
 const W = 1000, H = 600;
@@ -60,12 +60,22 @@ describe('project', () => {
     });
 });
 
-describe('mirrorX (handedness "mirror")', () => {
-    it('flips the screen x of every point and nothing else', () => {
-        const base = vp(0.2, -0.1);
-        const a = project(base, [1.3, 0.4, 0.7], W, H);
-        const b = project(mirrorX(base), [1.3, 0.4, 0.7], W, H);
-        expect(b.x).toBeCloseTo(W - a.x, 6);
+describe('perspectiveShifted mirror option (handedness "mirror")', () => {
+    const cx = 410, cy = 230;
+    const mk = (mirror: boolean): Mat4 => mat4Mul(
+        perspectiveShifted(30, W / H, 1, 100, 2 * cx / W - 1, 1 - 2 * cy / H, mirror),
+        lookAt([0, -10, 0], [0, 0, 0], [0, 0, 1]));
+
+    it('keeps the dial centre on its pixel', () => {
+        const o = project(mk(true), [0, 0, 0], W, H);
+        expect(o.x).toBeCloseTo(cx, 6);
+        expect(o.y).toBeCloseTo(cy, 6);
+    });
+
+    it('flips every x offset about the dial centre and changes nothing else', () => {
+        const a = project(mk(false), [1.3, 0.4, 0.7], W, H);
+        const b = project(mk(true), [1.3, 0.4, 0.7], W, H);
+        expect(b.x - cx).toBeCloseTo(-(a.x - cx), 6);
         expect(b.y).toBeCloseTo(a.y, 9);
         expect(b.depth).toBeCloseTo(a.depth, 12);
     });

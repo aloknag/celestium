@@ -36,12 +36,14 @@ export function lookAt(eye: Vec3, target: Vec3, up: Vec3): Mat4 {
 
 // OpenGL perspective whose principal point is moved by (shiftX, shiftY) in NDC at every depth, so the
 // origin can be placed on any pixel without resizing the viewport (the dial layout decides where).
+// mirror flips the image left to right about that principal point (handedness 'mirror'); the caller
+// must also flip the front-face winding, and DOM labels are positioned from this matrix, never mirrored.
 export function perspectiveShifted(fovYDeg: number, aspect: number, near: number, far: number,
-                                   shiftX: number, shiftY: number): Mat4 {
+                                   shiftX: number, shiftY: number, mirror = false): Mat4 {
     const f = 1 / Math.tan((fovYDeg * RAD) / 2);
     const nf = 1 / (near - far);
     return [
-        f / aspect, 0, 0, 0,
+        (mirror ? -f : f) / aspect, 0, 0, 0,
         0, f, 0, 0,
         -shiftX, -shiftY, (far + near) * nf, -1,
         0, 0, 2 * far * near * nf, 0,
@@ -61,12 +63,4 @@ export function transformPoint(m: Mat4, p: Vec3): [number, number, number, numbe
 export function project(m: Mat4, p: Vec3, w: number, h: number): { x: number; y: number; depth: number; w: number } {
     const c = transformPoint(m, p);
     return { x: ((c[0] / c[3] + 1) / 2) * w, y: ((1 - c[1] / c[3]) / 2) * h, depth: c[2] / c[3], w: c[3] };
-}
-
-// Pre-multiply by diag(-1,1,1,1): the whole image is mirrored left to right (handedness 'mirror').
-// The caller must also flip the front-face winding; DOM labels are positioned, never mirrored.
-export function mirrorX(m: Mat4): Mat4 {
-    const out = m.slice();
-    for (let c = 0; c < 4; c++) out[4 * c] = -out[4 * c];
-    return out;
 }
