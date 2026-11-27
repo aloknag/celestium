@@ -1,0 +1,66 @@
+import { HEAD } from './common';
+
+// Hairlines: each segment is a screen-space quad with analytic edge coverage, so a line is exactly
+// as thick as asked (a fraction of a CSS pixel at high DPR) without MSAA. Depth-tested against the
+// bodies so the far side of the ring passes behind the Earth. The Sun's constellation sector glows
+// amber, and the ring can draw itself outward from the Sun (ignition).
+export const LINES_VS = `${HEAD}
+layout(location = 0) in vec3 aA;
+layout(location = 1) in vec3 aB;
+layout(location = 2) in vec4 aColor;
+layout(location = 3) in vec2 aLonKind;
+uniform mat4 uVP;
+uniform float uScale;         // ring radius in Earth radii: the geometry is built on a unit ring
+uniform vec2 uRes;            // render-target px
+uniform float uHair;          // line width in render-target px
+uniform float uPxPerDeg;      // CSS px per degree of ring: below ~3 the 1-degree ticks melt into a smear
+uniform float uSunLon;
+uniform vec2 uSector;         // the Sun's sector, [start, end) in degrees, end may exceed 360
+uniform float uReveal;        // 0..1: ring drawn outward from the Sun
+uniform float uGain;
+out float vDist;
+out vec4 vColor;
+
+void main() {
+    vec4 ca = uVP * vec4(aA * uScale, 1.0);
+    vec4 cb = uVP * vec4(aB * uScale, 1.0);
+    vec2 sa = (ca.xy / ca.w * 0.5 + 0.5) * uRes;
+    vec2 sb = (cb.xy / cb.w * 0.5 + 0.5) * uRes;
+    vec2 d = sb - sa;
+    float len = length(d);
+    d = len > 1e-4 ? d / len : vec2(1.0, 0.0);
+    vec2 n = vec2(-d.y, d.x);
+    float side = (gl_VertexID & 1) == 0 ? -1.0 : 1.0;
+    bool atB = (gl_VertexID & 2) != 0;
+    float pad = uHair * 0.5 + 1.0;
+    vec2 s = (atB ? sb : sa) + n * side * pad + d * (atB ? 0.5 : -0.5);
+    vec4 c = atB ? cb : ca;
+    gl_Position = vec4((s / uRes * 2.0 - 1.0) * c.w, c.z, c.w);
+    vDist = side * pad;
+
+    float lon = aLonKind.x;
+    float kind = aLonKind.y;
+    float alpha = aColor.a;
+    vec3 rgb = aColor.rgb;
+    if (kind > 0.5 && kind < 1.5) alpha *= smoothstep(1.8, 4.2, uPxPerDeg);       // 1-degree ticks
+    float inSector = step(mod(lon - uSector.x + 360.0, 360.0), uSector.y - uSector.x);
+    if (kind < 0.5 || kind > 2.5 && kind < 3.5) {                                  // ring and sector ticks
+        rgb = mix(rgb, vec3(1.0, 0.81, 0.54), inSector);
+        alpha *= 1.0 + 2.2 * inSector;
+    }
+    float away = abs(mod(lon - uSunLon + 540.0, 360.0) - 180.0) / 180.0;           // 0 at the Sun, 1 opposite
+    alpha *= smoothstep(uReveal * 1.04 + 0.02, uReveal * 1.04 - 0.06, away) * uGain;
+    vColor = vec4(rgb, alpha);
+}
+`;
+
+export const LINES_FS = `${HEAD}
+in float vDist;
+in vec4 vColor;
+out vec4 outColor;
+uniform float uHair;
+void main() {
+    float cov = clamp(uHair * 0.5 + 0.5 - abs(vDist), 0.0, 1.0);
+    outColor = vec4(vColor.rgb * vColor.a * cov, 0.0);
+}
+`;

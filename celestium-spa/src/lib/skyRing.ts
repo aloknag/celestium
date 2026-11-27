@@ -15,7 +15,7 @@ const TICK = { minor: 0.03, decade: 0.06, sector: 0.12 };              // length
 
 const at = (r: number, deg: number): Vec3 => [r * Math.cos(deg * RAD), r * Math.sin(deg * RAD), 0];
 
-export function buildRing(ringRadius: number, moonRingRadius: number): { data: Float32Array; count: number } {
+export function buildRing(ringRadius: number, moonRingRadius: number): { data: Float32Array<ArrayBuffer>; count: number } {
     const rows: number[] = [];
     const push = (a: Vec3, b: Vec3, alpha: number, lon: number, kind: number) =>
         rows.push(a[0], a[1], a[2], b[0], b[1], b[2], COLOR[0], COLOR[1], COLOR[2], alpha, lon, kind);

@@ -32,8 +32,15 @@ const num = (v: string | null): number | null => {
 const inRange = (v: number | null, lo: number, hi: number, fallback: number): number =>
     v !== null && v >= lo && v <= hi ? v : fallback;
 
+const OFF: GlParams = {
+    enabled: false, tier: null, frame: 'float', pitchDeg: null, lat: DEFAULT_LAT, lon: DEFAULT_LON,
+    fixedMs: null, perf: false, intro: 'auto', handedness: 'physical',
+};
+
+// Without gl=1 every other switch is ignored: the default landing must not change for any URL.
 export function parseGlParams(search: string): GlParams {
     const q = new URLSearchParams(search);
+    if (q.get('gl') !== '1') return OFF;
     const pitch = num(q.get('pitch'));
     const t = q.get('t');
     let fixedMs: number | null = null;
@@ -45,7 +52,7 @@ export function parseGlParams(search: string): GlParams {
     const tier = q.get('q');
     const intro = q.get('intro');
     return {
-        enabled: q.get('gl') === '1',
+        enabled: true,
         tier: tier !== null && TIERS.includes(tier) ? (tier as Tier) : null,
         frame: frame === 'stand' || frame === 'dial' ? frame : 'float',
         pitchDeg: pitch === null ? null : Math.min(90, Math.max(20, pitch)),

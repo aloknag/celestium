@@ -23,6 +23,7 @@ export interface SkySnapshot {
     sky: SkyState;
     meridianLon: number;   // ecliptic longitude at the top of the screen
     frozen: boolean;       // MONTH / YEAR: wheel + clock pinned
+    simulated?: boolean;   // the GPU landing is showing a scrubbed or fixed time (never set by the default landing)
 }
 
 const DEG = Math.PI / 180;

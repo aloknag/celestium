@@ -33,8 +33,9 @@ export function SkyOverlay({ snapshot, mode, onModeChange }: SkyOverlayProps): R
     const clock = snapshot ? formatClock(snapshot.dayFrac) : null;
     const frozen = snapshot?.frozen ?? false;
     const name = (lon: number | undefined) => (lon === undefined ? '—' : titleCase(constellationAtLongitude(lon)));
-    const simulated = mode === 'day' || mode === 'month' || mode === 'year';
-    const status = mode === 'now' ? 'Live sky' : mode === 'pause' ? 'Paused' : 'Simulated';
+    const scrubbed = snapshot?.simulated ?? false;
+    const simulated = mode === 'day' || mode === 'month' || mode === 'year' || scrubbed;
+    const status = mode === 'now' && !scrubbed ? 'Live sky' : mode === 'pause' ? 'Paused' : 'Simulated';
 
     return (
         <div className="pointer-events-none absolute inset-0 z-10">

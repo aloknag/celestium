@@ -12,10 +12,10 @@ import type { Mat3, Vec3 } from './vec';
 const RAD = Math.PI / 180;
 
 export const FOV_Y_DEG = 26;                         // mild perspective: depth without the wide-angle stretch
-// Ring radius in Earth radii. 1/ratio is the Earth's share of the ring span: 25 % desktop, 31 % phone
+// Ring radius in Earth radii. 1/ratio is the Earth's share of the ring span: 30 % desktop, 33 % phone
 // (brief §7: at least 22 % and 30 %).
-export const RING_RATIO = { desktop: 4.0, phone: 3.2 };
-const MOON_RING_SHARE = 0.52;                        // same as the Canvas 2D dial: rm = 0.52 rz
+export const RING_RATIO = { desktop: 3.3, phone: 3.0 };
+export const MOON_RING_SHARE = 0.52;                 // same as the Canvas 2D dial: rm = 0.52 rz
 const SUN_AHEAD_DEG = 110;                           // Float: the Sun sits right of the Earth, a little behind it
 
 export interface CameraInput {

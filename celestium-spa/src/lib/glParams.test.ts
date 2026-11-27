@@ -7,6 +7,13 @@ describe('parseGlParams', () => {
         expect(parseGlParams('?q=lite&perf=1').enabled).toBe(false);
     });
 
+    it('ignores every other switch without gl=1, so no stray param can change the default landing', () => {
+        const p = parseGlParams('?t=2027-01-06T11:00:00Z&q=lite&frame=stand&pitch=45&lat=10&lon=20&perf=1&intro=1&hand=mirror');
+        expect(p).toEqual(parseGlParams(''));
+        expect(p.fixedMs).toBeNull();
+        expect(p.lat).toBe(DEFAULT_LAT);
+    });
+
     it('enables only for gl=1', () => {
         expect(parseGlParams('?gl=1').enabled).toBe(true);
         for (const s of ['?gl=0', '?gl=true', '?gl=', '?gl=2']) expect(parseGlParams(s).enabled).toBe(false);

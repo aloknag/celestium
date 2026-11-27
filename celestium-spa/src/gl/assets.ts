@@ -1,0 +1,50 @@
+// Runtime assets: the manifest written by scripts/assets/build.mjs, WebP maps decoded off the main
+// thread by createImageBitmap, and the packed star catalogue. Everything is served from our own origin.
+
+export type MapName = 'earthDay' | 'earthLights' | 'clouds' | 'moon' | 'milkyWay';
+export const MAP_NAMES: readonly MapName[] = ['earthDay', 'earthLights', 'clouds', 'moon', 'milkyWay'];
+
+export interface ManifestMap { file: string; bytes: number; width: number; height: number; channels: number; srgb: boolean }
+export interface Manifest {
+    version: number;
+    tier: string;
+    stars: { file: string; count: number };
+    maps: Record<MapName, ManifestMap>;
+}
+
+const ROOT = `${import.meta.env.BASE_URL}tex/`;
+
+// The dev server answers a missing file with index.html, so a non-JSON body counts as "absent".
+async function fetchJson<T>(url: string): Promise<T | null> {
+    try {
+        const res = await fetch(url);
+        if (!res.ok) return null;
+        return (await res.json()) as T;
+    } catch {
+        return null;
+    }
+}
+
+// The 4k tier is not committed (docs/ASSETS.md): when its manifest is absent, use 2k.
+export async function fetchManifest(want: '2k' | '4k'): Promise<Manifest | null> {
+    if (want === '4k') {
+        const m = await fetchJson<Manifest>(`${ROOT}manifest.4k.json`);
+        if (m) return m;
+    }
+    return fetchJson<Manifest>(`${ROOT}manifest.json`);
+}
+
+export const assetUrl = (file: string): string => new URL(file, new URL(ROOT, window.location.href)).href;
+
+export async function fetchBitmap(file: string): Promise<ImageBitmap> {
+    const res = await fetch(assetUrl(file));
+    if (!res.ok) throw new Error(`${file}: HTTP ${res.status}`);
+    return createImageBitmap(await res.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+}
+
+export async function fetchStars(file: string): Promise<{ data: ArrayBuffer; count: number }> {
+    const res = await fetch(assetUrl(file));
+    if (!res.ok) throw new Error(`${file}: HTTP ${res.status}`);
+    const buf = await res.arrayBuffer();
+    return { data: buf.slice(4), count: new DataView(buf).getUint32(0, true) }; // see scripts/assets/stars.mjs
+}

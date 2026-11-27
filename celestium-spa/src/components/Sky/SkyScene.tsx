@@ -9,6 +9,8 @@ import { FROZEN_MODES, stepModelTime } from '../../lib/skyClock';
 import type { SkyMode } from '../../lib/skyClock';
 import { buildStarfield, starCount } from '../../lib/starfield';
 import type { Starfield } from '../../lib/starfield';
+import { parseGlParams } from '../../lib/glParams';
+import type { GlHandle } from '../../gl';
 
 interface SkySceneProps {
     mode: SkyMode;
@@ -20,6 +22,7 @@ const SEED = 1;
 const MAX_VIEW = { w: 2560, h: 1440 }; // the field is generated once at this size, then trimmed
 const SNAPSHOT_MS = 125;               // overlay refresh, ~8 Hz
 const BLEND_S = 0.6;                   // wheel eases back to live after a frozen mode
+const DIP_MS = 400;                    // GPU hand-over: ring, bodies and labels fade out, the stars stay
 
 const norm360 = (x: number) => ((x % 360) + 360) % 360;
 const arc = (a: number, b: number) => ((b - a + 540) % 360) - 180; // signed shortest arc a→b
@@ -29,6 +32,8 @@ const smooth = (t: number) => t * t * (3 - 2 * t);
 // never touches React state: the overlay gets a throttled snapshot instead.
 export function SkyScene({ mode, reduced, onSnapshot }: SkySceneProps): ReactElement {
     const canvasRef = useRef<HTMLCanvasElement>(null);
+    const glCanvasRef = useRef<HTMLCanvasElement>(null);
+    const glParams = useMemo(() => parseGlParams(window.location.search), []);
     const modeRef = useRef(mode);
     const reducedRef = useRef(reduced);
     const snapRef = useRef(onSnapshot);
@@ -42,6 +47,45 @@ export function SkyScene({ mode, reduced, onSnapshot }: SkySceneProps): ReactEle
         const canvas = canvasRef.current;
         const ctx = canvas?.getContext('2d');
         if (!canvas || !ctx) return;
+
+        // GPU landing (only with ?gl=1): Canvas 2D paints first and stays the fallback. Once the lazy
+        // renderer reports ready, the 2D ring, bodies and labels dip out (the stars stay), then the GPU
+        // canvas fades in over them. Two different compositions are never cross-dissolved.
+        let gl: GlHandle | null = null;
+        let glState: 'off' | 'loading' | 'dip' | 'on' | 'failed' = glParams.enabled ? 'loading' : 'off';
+        let glStarted = false;
+        let dipAt = 0;
+        let disposed = false;
+        const glCanvas = glCanvasRef.current;
+        const fixedMs = glParams.enabled ? glParams.fixedMs : null;   // ?t= freezes model time for deterministic stills
+        const fallback = (reason: string) => {
+            glState = 'failed';
+            if (glCanvas) glCanvas.style.display = 'none';
+            gl?.dispose();
+            gl = null;
+            console.info(`Sky: GPU renderer off (${reason}), using Canvas 2D`);
+        };
+        const startGl = async () => {
+            if (!glCanvas) return;
+            try {
+                const { createGlRenderer } = await import('../../gl');
+                if (disposed) return;
+                const handle = await createGlRenderer({
+                    canvas: glCanvas,
+                    host: glCanvas.parentElement ?? document.body,
+                    params: glParams,
+                    onFallback: fallback,
+                    onReady: () => { if (glState === 'loading') { glState = 'dip'; dipAt = performance.now(); } },
+                });
+                if (!handle) return;
+                if (disposed || glState === 'failed') { handle.dispose(); return; }
+                gl = handle;
+                gl.resize(w, h, window.devicePixelRatio || 1);
+            } catch (e) {
+                console.warn('Sky: GPU renderer failed to load', e);
+                fallback('import-failed');
+            }
+        };
 
         let w = 1, h = 1;
         let field: Starfield = { stars: [], haze: [] };
@@ -59,6 +103,7 @@ export function SkyScene({ mode, reduced, onSnapshot }: SkySceneProps): ReactEle
             const n = starCount(w, h);
             field = { stars: fullField.stars.slice(0, n), haze: fullField.haze.slice(0, Math.round(n * 0.7)) };
             layout = dialLayout(w, h);
+            gl?.resize(w, h, window.devicePixelRatio || 1);
             // Resizing the bitmap clears it, and the next rAF runs after this frame is painted:
             // repaint now, or every resize (window drag, mobile address bar) flashes a blank frame.
             if (lastDraw) drawSky(ctx, { w, h }, { ...lastDraw, ...layout, starfield: field });
@@ -69,7 +114,7 @@ export function SkyScene({ mode, reduced, onSnapshot }: SkySceneProps): ReactEle
 
         let raf = 0;
         let last = performance.now();
-        let modelMs = Date.now();
+        let modelMs = fixedMs ?? Date.now();
         let lastSnap = -Infinity;
         let wasFrozen = false;
         let pinned = { dayFrac: 0, meridianLon: 0 }; // wheel + clock while MONTH / YEAR
@@ -81,7 +126,7 @@ export function SkyScene({ mode, reduced, onSnapshot }: SkySceneProps): ReactEle
             const dtMs = ts - last;
             last = ts;
             const m = modeRef.current;
-            modelMs = stepModelTime(modelMs, dtMs, m, Date.now());
+            modelMs = stepModelTime(modelMs, dtMs, m, fixedMs ?? Date.now());
             const date = new Date(modelMs);
             const sky = skyAt(date);
             const liveDay = dayFraction(date);
@@ -113,28 +158,46 @@ export function SkyScene({ mode, reduced, onSnapshot }: SkySceneProps): ReactEle
                 showYou: !frozen,
                 twinkleT: reducedRef.current ? 0 : ts / 1000,
             };
-            drawSky(ctx, { w, h }, { ...lastDraw, ...layout, starfield: field });
+            if (glState !== 'on') {
+                const dip = glState === 'dip' ? (reducedRef.current ? 1 : Math.min(1, (ts - dipAt) / DIP_MS)) : 0;
+                const fade = glState === 'dip' ? 1 - dip * (2 - dip) : undefined;
+                drawSky(ctx, { w, h }, { ...lastDraw, ...layout, starfield: field, ...(fade === undefined ? {} : { fade }) });
+                if (glState === 'dip' && dip >= 1) {
+                    glState = 'on';
+                    if (glCanvas) glCanvas.style.opacity = '1';
+                }
+            }
+            gl?.draw({ date, spinDate: date, sky, tSec: ts / 1000, dtMs, reduced: reducedRef.current });
+            if (glState === 'loading' && !glStarted) { glStarted = true; setTimeout(startGl, 0); } // after the first paint
 
             if (ts - lastSnap >= SNAPSHOT_MS) {
                 lastSnap = ts;
-                snapRef.current({ date, dayFrac, sky, meridianLon, frozen });
+                snapRef.current({ date, dayFrac, sky, meridianLon, frozen, ...(fixedMs === null ? {} : { simulated: true }) });
             }
             raf = requestAnimationFrame(frame);
         };
         raf = requestAnimationFrame(frame);
 
         return () => {
+            disposed = true;
             cancelAnimationFrame(raf);
             ro.disconnect();
+            gl?.dispose();
+            gl = null;
         };
-    }, [fullField]);
+    }, [fullField, glParams]);
 
     return (
-        <canvas
-            ref={canvasRef}
-            role="img"
-            aria-label="Live model of the sky: Earth at the centre, the Sun and Moon orbiting it, the constellations wheeling past"
-            className="absolute inset-0 h-full w-full"
-        />
+        <>
+            <canvas
+                ref={canvasRef}
+                role="img"
+                aria-label="Live model of the sky: Earth at the centre, the Sun and Moon orbiting it, the constellations wheeling past"
+                className="absolute inset-0 h-full w-full"
+            />
+            {glParams.enabled && (
+                <canvas ref={glCanvasRef} data-sky="gl" aria-hidden="true" className="absolute inset-0 h-full w-full opacity-0 transition-opacity duration-500" />
+            )}
+        </>
     );
 }
