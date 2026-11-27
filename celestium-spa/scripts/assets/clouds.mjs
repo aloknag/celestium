@@ -71,7 +71,7 @@ export function makeClouds(width, height, seed = 7) {
         const lat = (0.5 - (y + 0.5) / height) * Math.PI;
         const cl = Math.cos(lat), sl = Math.sin(lat);
         const cover = coverageAt(Math.abs(lat) * 180 / Math.PI);
-        const threshold = 0.5 + (0.5 - cover) * 0.85 - 0.06;
+        const threshold = 0.5 + (0.5 - cover) * 0.85 + 0.03;
         for (let x = 0; x < width; x++) {
             const lon = ((x + 0.5) / width - 0.5) * 2 * Math.PI;
             const px = cl * Math.cos(lon), py = cl * Math.sin(lon), pz = sl * stretch;

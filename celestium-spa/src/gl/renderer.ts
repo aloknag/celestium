@@ -2,7 +2,7 @@
 // src/lib, owns the context lifecycle, loads the textures and keeps the DOM labels in step.
 import { constellationAtLongitude, constellationSectors } from '../lib/sky';
 import type { GlParams } from '../lib/glParams';
-import { lookAt, mat4Mul, perspectiveShifted } from '../lib/mat4';
+import { lookAt, mat4Mul, perspectiveShifted, project } from '../lib/mat4';
 import { cameraPose, dialWeight, floatYawFor, framing, sway } from '../lib/skyCamera';
 import { earthOrientation, eqjToScene, galacticToScene, geoToEarthFixed, moonState, MOON_EARTH_RATIO, sunDirection } from '../lib/skyGl';
 import { pickTier, TIERS } from '../lib/skyQuality';
@@ -70,6 +70,7 @@ class Renderer implements GlHandle {
     private lostCount = 0;
     private disposed = false;
     private generation = 0;
+    private bodiesAt = -Infinity;
 
     constructor(ctx: GlCtx, o: GlOptions) {
         this.ctx = ctx;
@@ -168,6 +169,7 @@ class Renderer implements GlHandle {
             floatYawDeg: this.floatYaw,
             earth: eo.matrix,
             userLonDeg: this.o.params.lon,
+            standOffsetDeg: this.o.params.standSide === 'near' ? 0 : 180,
         });
         const mirror = this.o.params.handedness === 'mirror';
         const eye: Vec3 = [pose.eyeDir[0] * f.distance, pose.eyeDir[1] * f.distance, pose.eyeDir[2] * f.distance];
@@ -195,7 +197,26 @@ class Renderer implements GlHandle {
             twinkle: !frame.reduced,
             fx: { sun: 1, ring: 1, moon: 1, stars: 1, milkyWay: 1, earth: 1, lights: 1, atmosphere: 1 },
             texFade: { ...this.texFade },
+            grid: this.o.params.grid,
         };
+    }
+
+    // Screen positions of the bodies in CSS px, published on the canvas for tests, captures and the probe.
+    private publishBodies(s: SceneState): void {
+        const now = performance.now();
+        if (now - this.bodiesAt < 400) return;
+        this.bodiesAt = now;
+        const ppu = (d: number) => (this.cssH / 2) / (d * Math.tan((s.fovYDeg * Math.PI) / 360));
+        const at = (p: Vec3) => project(s.vp, p, this.cssW, this.cssH);
+        const e = at([0, 0, 0]), m = at(s.moonPos), sun = at(s.sunPos);
+        const dm = Math.hypot(s.eye[0] - s.moonPos[0], s.eye[1] - s.moonPos[1], s.eye[2] - s.moonPos[2]);
+        const r1 = (x: number) => Math.round(x * 10) / 10;
+        this.o.canvas.dataset.glBodies = JSON.stringify({
+            earth: { x: r1(e.x), y: r1(e.y), r: r1(ppu(s.dist)) },
+            moon: { x: r1(m.x), y: r1(m.y), r: r1(ppu(dm) * s.moonRadius) },
+            sun: { x: r1(sun.x), y: r1(sun.y) },
+            ring: { cx: r1(s.cx), cy: r1(s.cy), rz: r1(s.rz) },
+        });
     }
 
     draw(frame: GlFrame): void {
@@ -209,6 +230,7 @@ class Renderer implements GlHandle {
         const s = this.buildState(frame);
         this.scene.draw(s);
         this.labels.update(s.vp, this.cssW, this.cssH, constellationAtLongitude(frame.sky.sunLon), s.dist, s.ringRadius, 1);
+        this.publishBodies(s);
 
         if (!this.ready && ((this.loaded.size === MAP_NAMES.length && this.starsLoaded) || performance.now() - this.t0 > READY_TIMEOUT_MS)) {
             this.ready = true;

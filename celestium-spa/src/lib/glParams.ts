@@ -14,6 +14,8 @@ export interface GlParams {
     fixedMs: number | null;                 // ?t= epoch ms or ISO: freeze model time (deterministic stills)
     perf: boolean;                          // ?perf=1
     intro: 'auto' | 'always' | 'never';     // ?intro=1 forces, ?intro=0 suppresses
+    grid: boolean;                          // ?grid=1: debug graticule on the Earth (red = 0°, green = 90°E, cyan = 90°W)
+    standSide: 'far' | 'near';              // ?stand=near: Stand camera on the user's side (noon at the bottom)
     handedness: Handedness;                 // ?hand=mirror
 }
 
@@ -34,7 +36,7 @@ const inRange = (v: number | null, lo: number, hi: number, fallback: number): nu
 
 const OFF: GlParams = {
     enabled: false, tier: null, frame: 'float', pitchDeg: null, lat: DEFAULT_LAT, lon: DEFAULT_LON,
-    fixedMs: null, perf: false, intro: 'auto', handedness: 'physical',
+    fixedMs: null, perf: false, intro: 'auto', grid: false, standSide: 'far', handedness: 'physical',
 };
 
 // Without gl=1 every other switch is ignored: the default landing must not change for any URL.
@@ -61,6 +63,8 @@ export function parseGlParams(search: string): GlParams {
         fixedMs,
         perf: q.get('perf') === '1',
         intro: intro === '1' ? 'always' : intro === '0' ? 'never' : 'auto',
+        grid: q.get('grid') === '1',
+        standSide: q.get('stand') === 'near' ? 'near' : 'far',
         handedness: q.get('hand') === 'mirror' ? 'mirror' : 'physical',
     };
 }

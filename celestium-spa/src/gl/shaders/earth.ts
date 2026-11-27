@@ -22,6 +22,7 @@ uniform float uCloudSpin;     // radians the cloud layer has drifted against the
 uniform float uTime;          // seconds; 0 under reduced motion
 uniform vec4 uFx;             // x earth, y lights, z atmosphere, w texture fade-in
 uniform float uShell;         // 1: separate cloud shell (parallax and shadow), 0: clouds painted on the surface
+uniform float uGrid;          // 1: debug graticule
 
 const float R_CLOUD = 1.012;
 const vec3 SUN_COL = vec3(1.0, 0.965, 0.90) * 1.7;
@@ -75,7 +76,7 @@ void main() {
     float sheen = pow(1.0 - max(dot(nW, V), 0.0), 4.0) * ocean * smoothstep(-0.1, 0.4, ndl);
     vec3 surf = day * SUN_COL * wrap * (1.0 - 0.42 * shadow * smoothstep(0.0, 0.3, ndl));
     surf += vec3(1.0, 0.93, 0.80) * glint * 1.4 + SKY_BLUE * sheen * 0.07;
-    surf += day * 0.010;                                  // earthlight: the night side is not pure black
+    surf += day * 0.05 + vec3(0.0055, 0.0095, 0.021);     // earthlight: a cool, faint night side so the globe still reads as a sphere
 
     // Night lights, hidden under cloud, switched on across the twilight.
     float night = 1.0 - smoothstep(-0.20, 0.03, ndl);
@@ -84,18 +85,35 @@ void main() {
     surf += vec3(1.0, 0.70, 0.38) * lamp * 1.15 * night * flicker * (1.0 - 0.7 * cloud) * uFx.y;
 
     // Twilight band: the Sun's light bending around the limb of the day.
-    float tw = exp(-pow(ndl / 0.13, 2.0));
-    surf += TWILIGHT * tw * 0.07 * (0.5 + 0.5 * ocean);
+    float tw = exp(-pow(ndl / 0.085, 2.0));
+    surf += TWILIGHT * tw * 0.04 * (0.5 + 0.5 * ocean);
 
     // Clouds on top, lit like the surface.
     float wrapC = clamp((dot(nC, uSun) + 0.08) / 1.08, 0.0, 1.0);
-    vec3 cloudCol = vec3(0.97, 0.985, 1.0) * SUN_COL * wrapC * 0.80 + vec3(0.010) + TWILIGHT * tw * 0.16;
-    surf = mix(surf, cloudCol, cloud * 0.78);
+    vec3 cloudCol = vec3(0.97, 0.985, 1.0) * SUN_COL * wrapC * 0.72 + vec3(0.006, 0.008, 0.014) + TWILIGHT * tw * 0.07;
+    surf = mix(surf, cloudCol, cloud * 0.66);
 
     // The pin: a small bright dot with a halo, readable on both sides of the terminator.
     float k = 1.0 - dot(nEF, uYou);
-    float pin = smoothstep(0.0030, 0.0010, k) * 1.25 + exp(-k * 700.0) * 0.22;
+    float pin = smoothstep(0.0011, 0.0003, k) * 1.1 + exp(-k * 2200.0) * 0.16;
     surf += vec3(1.0, 0.97, 0.90) * pin * uFx.x;
+
+    if (uGrid > 0.5) {                                   // debug: where is each meridian on the screen?
+        float w = max(fwidth(nEF.x) + fwidth(nEF.y) + fwidth(nEF.z), 1e-4) * 0.75;
+        vec3 mer[4] = vec3[4](vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, -1.0, 0.0), vec3(-1.0, 0.0, 0.0));
+        vec3 col[4] = vec3[4](vec3(1.0, 0.1, 0.1), vec3(0.1, 1.0, 0.1), vec3(0.1, 1.0, 1.0), vec3(1.0, 0.1, 1.0));
+        for (int i = 0; i < 4; i++) {
+            vec3 side = vec3(-mer[i].y, mer[i].x, 0.0);           // normal of this meridian's plane
+            float on = step(0.0, dot(nEF, mer[i])) * smoothstep(w * 1.5, w * 0.5, abs(dot(nEF, side)));
+            surf = mix(surf, col[i], on * 0.9);
+        }
+        surf = mix(surf, vec3(1.0), smoothstep(w * 1.5, w * 0.5, abs(nEF.z)) * 0.8);              // equator
+        for (int i = 1; i < 6; i++) {                                                             // every 30 degrees of longitude, faint
+            float a = float(i) * 0.5235988;
+            vec3 side = vec3(-sin(a), cos(a), 0.0);
+            surf = mix(surf, vec3(0.8), 0.35 * step(0.0, dot(nEF, vec3(cos(a), sin(a), 0.0))) * smoothstep(w * 1.2, w * 0.4, abs(dot(nEF, side))));
+        }
+    }
 
     // Atmosphere. limb is 1 on the silhouette from both sides and decays outward / toward the disc centre.
     float limb = hit ? pow(1.0 - max(dot(nW, V), 0.0), 3.2) : exp(-(h - 1.0) / 0.034);

@@ -42,6 +42,7 @@ export interface SceneState {
     timeSec: number; cloudSpin: number; twinkle: boolean;
     fx: Fx;
     texFade: Record<MapName, number>;
+    grid: boolean;
 }
 
 // Where the galactic centre sits in the ESO panorama (u). Longitude increases to the left.
@@ -245,6 +246,7 @@ export class Scene {
             gl.uniform1f(p.loc('uTime'), s.twinkle ? s.timeSec : 0);
             gl.uniform4f(p.loc('uFx'), s.fx.earth, s.fx.lights * s.texFade.earthLights, s.fx.atmosphere, s.texFade.earthDay);
             gl.uniform1f(p.loc('uShell'), this.tier.cloudShell ? 1 : 0);
+            gl.uniform1f(p.loc('uGrid'), s.grid ? 1 : 0);
             this.bind(0, this.tex.earthDay, p, 'uDay');
             this.bind(1, this.tex.earthLights, p, 'uLights');
             this.bind(2, this.tex.clouds, p, 'uClouds');

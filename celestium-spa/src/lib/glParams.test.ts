@@ -65,6 +65,17 @@ describe('parseGlParams', () => {
         expect(parseGlParams('?gl=1').fixedMs).toBeNull();
     });
 
+    it('stand=near puts the Stand camera on the same side as the user; far (noon at the top) is the default', () => {
+        expect(parseGlParams('?gl=1').standSide).toBe('far');
+        expect(parseGlParams('?gl=1&stand=near').standSide).toBe('near');
+        expect(parseGlParams('?gl=1&stand=sideways').standSide).toBe('far');
+    });
+
+    it('grid=1 asks for the debug graticule on the Earth', () => {
+        expect(parseGlParams('?gl=1').grid).toBe(false);
+        expect(parseGlParams('?gl=1&grid=1').grid).toBe(true);
+    });
+
     it('perf, intro and handedness switches', () => {
         const d = parseGlParams('?gl=1');
         expect([d.perf, d.intro, d.handedness]).toEqual([false, 'auto', 'physical']);

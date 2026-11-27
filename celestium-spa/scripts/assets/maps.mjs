@@ -65,8 +65,14 @@ export async function loadMap(name, tier) {
             return raw(resize(sharp(path.join(SRC, 'earth-day', 'world.topo.bathy.200408.3x5400x2700.jpg'))).removeAlpha().toColourspace('srgb'), 3);
         case 'earthLights':
             return glowLights(await raw(resize(sharp(path.join(SRC, 'earth-lights', 'BlackMarble_2016_3km.jpg'), { limitInputPixels: false })).greyscale(), 1));
-        case 'milkyWay':
-            return raw(resize(sharp(path.join(SRC, 'milkyway', 'eso0932a.jpg'))).removeAlpha().toColourspace('srgb'), 3);
+        case 'milkyWay': {
+            // The sky behind the Earth is magnified ~9x (a 26 degree view of a 360 degree map), so the
+            // photographic stars would smear into blobs. Keep the band, drop the stars (a median removes
+            // point sources, a touch of blur hides the rest); the catalogue points draw the real stars.
+            const half = { width: width / 2, height: height / 2 };
+            return raw(sharp(path.join(SRC, 'milkyway', 'eso0932a.jpg')).resize(half.width, half.height, { fit: 'fill', kernel: 'lanczos3' })
+                .removeAlpha().toColourspace('srgb').median(5).blur(1.0), 3);
+        }
         case 'moon':
             return assembleMoon(tier);
         case 'clouds':

@@ -84,6 +84,17 @@ describe('cameraPose: Stand (Earth-fixed) and the roll', () => {
         expect(Math.abs(a.y - b.y)).toBeLessThan(1e-9);
     });
 
+    it('with the camera on the same side as the user, the user is in view but at the bottom: noon is nearest the viewer', () => {
+        for (let h = 0; h < 24; h += 6) {
+            const earth = earthAt(h);
+            const user = mat3Apply(earth, geoToEarthFixed(LAT, LON));
+            const s = screenOf(cameraPose(base({ pitchDeg: 60, earth, frameBlend: 1, standOffsetDeg: 0 })), user);
+            expect(s.z).toBeGreaterThan(0.5);        // well inside the visible face
+            expect(Math.abs(s.x)).toBeLessThan(1e-9); // still on the vertical centre line
+            expect(s.y).toBeLessThan(0.45);           // lower than the far-side camera puts it
+        }
+    });
+
     it('the user stays visible in Stand from pitch 50° to Dial', () => {
         const earth = earthAt(12);
         const user = mat3Apply(earth, geoToEarthFixed(LAT, LON));

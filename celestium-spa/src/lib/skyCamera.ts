@@ -25,6 +25,7 @@ export interface CameraInput {
     floatYawDeg: number;    // inertial azimuth of the Float camera in the ecliptic frame
     earth: Mat3;            // Earth-fixed to scene
     userLonDeg: number;     // the "you" meridian
+    standOffsetDeg?: number; // Stand camera azimuth relative to the user: 180 (default) looks from the far side so noon is at the top; 0 from the user's side
 }
 
 export interface CameraPose { eyeDir: Vec3; up: Vec3 }    // unit vectors, scene frame
@@ -80,7 +81,7 @@ export function cameraPose(i: CameraInput): CameraPose {
     const inertial = orbit(pitch, (i.floatYawDeg + i.yawSwayDeg) * RAD);
     // Earth-fixed: look from the far side of the user's meridian so that meridian runs up the screen
     // with noon at the top (the Sun then sweeps clockwise like a clock hand).
-    const fixed = orbit(pitch, (i.userLonDeg + 180 + i.yawSwayDeg) * RAD);
+    const fixed = orbit(pitch, (i.userLonDeg + (i.standOffsetDeg ?? 180) + i.yawSwayDeg) * RAD);
     const w = Math.max(clamp01(i.frameBlend), dialWeight(i.pitchDeg));
     const eyeDir = slerp(inertial.eyeDir, mat3Apply(i.earth, fixed.eyeDir), w);
     const upRaw = slerp(inertial.up, mat3Apply(i.earth, fixed.up), w);
