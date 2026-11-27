@@ -8,7 +8,10 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "assets:fetch": "node scripts/assets/fetch.mjs",
+    "assets:build": "node scripts/assets/build.mjs",
+    "assets:bakeoff": "node scripts/assets/bakeoff.mjs"
   },
   "dependencies": {
     "astronomy-engine": "^2.1.19",
@@ -33,7 +36,10 @@
     "eslint-plugin-react-hooks": "^7.0.1",
     "eslint-plugin-react-refresh": "^0.4.24",
     "globals": "^16.5.0",
+    "ktx2-encoder": "^0.6.0",
+    "playwright-core": "^1.65.1",
     "postcss": "^8.5.6",
+    "sharp": "^0.35.5",
     "tailwindcss": "^3.4.17",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.46.4",

@@ -15,3 +15,5 @@ celestium-spa/app.txt
 
 ## Ignore playwright-mcp reports
 .playwright-mcp
+## Owner capture (binaries are never committed)
+docs/capture/

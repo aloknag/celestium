@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Asset pipeline: masters and the untracked 4k tier (regenerate with npm run assets:build; see docs/ASSETS.md)
+assets-src/
+public/tex/4k/
+public/tex/manifest.4k.json
