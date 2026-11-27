@@ -1,0 +1,70 @@
+import { describe, it, expect } from 'vitest';
+import { DEFAULT_LAT, DEFAULT_LON, parseGlParams } from './glParams';
+
+describe('parseGlParams', () => {
+    it('is disabled without the gl param, so the default landing is untouched', () => {
+        expect(parseGlParams('').enabled).toBe(false);
+        expect(parseGlParams('?q=lite&perf=1').enabled).toBe(false);
+    });
+
+    it('enables only for gl=1', () => {
+        expect(parseGlParams('?gl=1').enabled).toBe(true);
+        for (const s of ['?gl=0', '?gl=true', '?gl=', '?gl=2']) expect(parseGlParams(s).enabled).toBe(false);
+    });
+
+    it('reads the tier override and ignores unknown tiers', () => {
+        expect(parseGlParams('?gl=1&q=lite').tier).toBe('lite');
+        expect(parseGlParams('?gl=1&q=standard').tier).toBe('standard');
+        expect(parseGlParams('?gl=1&q=cinematic').tier).toBe('cinematic');
+        expect(parseGlParams('?gl=1&q=ultra').tier).toBeNull();
+        expect(parseGlParams('?gl=1').tier).toBeNull();
+    });
+
+    it('frame defaults to float and accepts stand and dial', () => {
+        expect(parseGlParams('?gl=1').frame).toBe('float');
+        expect(parseGlParams('?gl=1&frame=stand').frame).toBe('stand');
+        expect(parseGlParams('?gl=1&frame=dial').frame).toBe('dial');
+        expect(parseGlParams('?gl=1&frame=orbit').frame).toBe('float');
+    });
+
+    it('pitch is clamped to 20..90 and junk is ignored', () => {
+        expect(parseGlParams('?gl=1&pitch=45').pitchDeg).toBe(45);
+        expect(parseGlParams('?gl=1&pitch=5').pitchDeg).toBe(20);
+        expect(parseGlParams('?gl=1&pitch=120').pitchDeg).toBe(90);
+        expect(parseGlParams('?gl=1&pitch=abc').pitchDeg).toBeNull();
+        expect(parseGlParams('?gl=1').pitchDeg).toBeNull();
+    });
+
+    it('the "you" location defaults to Paris and accepts lat and lon', () => {
+        const d = parseGlParams('?gl=1');
+        expect([d.lat, d.lon]).toEqual([DEFAULT_LAT, DEFAULT_LON]);
+        expect([DEFAULT_LAT, DEFAULT_LON]).toEqual([48.86, 2.35]);
+        const p = parseGlParams('?gl=1&lat=-33.87&lon=151.21');
+        expect([p.lat, p.lon]).toEqual([-33.87, 151.21]);
+    });
+
+    it('rejects out-of-range or non-numeric coordinates, one at a time', () => {
+        const p = parseGlParams('?gl=1&lat=95&lon=12');
+        expect([p.lat, p.lon]).toEqual([DEFAULT_LAT, 12]);
+        const q = parseGlParams('?gl=1&lat=10&lon=oops');
+        expect([q.lat, q.lon]).toEqual([10, DEFAULT_LON]);
+        expect(parseGlParams('?gl=1&lon=181').lon).toBe(DEFAULT_LON);
+    });
+
+    it('t accepts epoch ms and ISO strings and rejects junk', () => {
+        expect(parseGlParams('?gl=1&t=1800000000000').fixedMs).toBe(1800000000000);
+        expect(parseGlParams('?gl=1&t=2027-01-06T11:00:00Z').fixedMs).toBe(Date.UTC(2027, 0, 6, 11));
+        expect(parseGlParams('?gl=1&t=yesterday').fixedMs).toBeNull();
+        expect(parseGlParams('?gl=1').fixedMs).toBeNull();
+    });
+
+    it('perf, intro and handedness switches', () => {
+        const d = parseGlParams('?gl=1');
+        expect([d.perf, d.intro, d.handedness]).toEqual([false, 'auto', 'physical']);
+        expect(parseGlParams('?gl=1&perf=1').perf).toBe(true);
+        expect(parseGlParams('?gl=1&intro=1').intro).toBe('always');
+        expect(parseGlParams('?gl=1&intro=0').intro).toBe('never');
+        expect(parseGlParams('?gl=1&hand=mirror').handedness).toBe('mirror');
+        expect(parseGlParams('?gl=1&hand=left').handedness).toBe('physical');
+    });
+});

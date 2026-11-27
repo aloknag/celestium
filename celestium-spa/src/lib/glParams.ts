@@ -1,0 +1,59 @@
+// URL switches for the GPU landing. Everything is opt-in: without gl=1 nothing here is read.
+
+export type Tier = 'lite' | 'standard' | 'cinematic';
+export type FrameMode = 'float' | 'stand' | 'dial';
+export type Handedness = 'physical' | 'mirror';
+
+export interface GlParams {
+    enabled: boolean;                       // ?gl=1
+    tier: Tier | null;                      // ?q=lite|standard|cinematic
+    frame: FrameMode;                       // ?frame=float|stand|dial
+    pitchDeg: number | null;                // ?pitch=20..90 (Cosmos..Dial)
+    lat: number;                            // ?lat= the "you" pin (D4: no geolocation prompt)
+    lon: number;                            // ?lon=
+    fixedMs: number | null;                 // ?t= epoch ms or ISO: freeze model time (deterministic stills)
+    perf: boolean;                          // ?perf=1
+    intro: 'auto' | 'always' | 'never';     // ?intro=1 forces, ?intro=0 suppresses
+    handedness: Handedness;                 // ?hand=mirror
+}
+
+// D4: Paris until M1 brings an approximate location.
+export const DEFAULT_LAT = 48.86;
+export const DEFAULT_LON = 2.35;
+
+const TIERS: readonly string[] = ['lite', 'standard', 'cinematic'];
+
+const num = (v: string | null): number | null => {
+    if (v === null || v.trim() === '') return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+};
+
+const inRange = (v: number | null, lo: number, hi: number, fallback: number): number =>
+    v !== null && v >= lo && v <= hi ? v : fallback;
+
+export function parseGlParams(search: string): GlParams {
+    const q = new URLSearchParams(search);
+    const pitch = num(q.get('pitch'));
+    const t = q.get('t');
+    let fixedMs: number | null = null;
+    if (t !== null) {
+        const ms = /^\d+$/.test(t) ? Number(t) : Date.parse(t);
+        fixedMs = Number.isFinite(ms) ? ms : null;
+    }
+    const frame = q.get('frame');
+    const tier = q.get('q');
+    const intro = q.get('intro');
+    return {
+        enabled: q.get('gl') === '1',
+        tier: tier !== null && TIERS.includes(tier) ? (tier as Tier) : null,
+        frame: frame === 'stand' || frame === 'dial' ? frame : 'float',
+        pitchDeg: pitch === null ? null : Math.min(90, Math.max(20, pitch)),
+        lat: inRange(num(q.get('lat')), -90, 90, DEFAULT_LAT),
+        lon: inRange(num(q.get('lon')), -180, 180, DEFAULT_LON),
+        fixedMs,
+        perf: q.get('perf') === '1',
+        intro: intro === '1' ? 'always' : intro === '0' ? 'never' : 'auto',
+        handedness: q.get('hand') === 'mirror' ? 'mirror' : 'physical',
+    };
+}
