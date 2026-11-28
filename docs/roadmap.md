@@ -24,20 +24,20 @@ Last updated 2026-11-28. This page is the index of what comes next and what has 
 
 Blockers and review items:
 
-- [ ] **Credits in the app.** A Credits section in the Menu, shown with the GPU landing: ESO / S. Brunier (Milky Way panorama, CC BY 4.0, mandatory), NASA (Earth and Moon imagery), NASA HEASARC (Bright Star Catalog), and a note that the clouds are procedural. Wording from [`ASSETS.md`](ASSETS.md); the initial route stays within budget.
-- [ ] **Ignition starts when the Earth and stars are in**, not on a timer (about 4 s today).
-- [ ] **Dynamic resolution tells CPU from GPU.** It lowers pixels on frame time alone, which is wrong when JavaScript is the bottleneck.
-- [ ] **Main-thread diet,** measured before and after with the fps probe under 4x CPU throttle.
-- [ ] **Keyboard and pause** (brief section 8): left and right turn time, N snaps back to now, Space pauses on the current moment, M opens the Menu; every control focusable and named.
-- [ ] **Phone title card** centred and balanced from 320 px up.
-- [ ] **PWA reload fix,** in its own commit so it can also ship to `main`: returning visitors see the old app for one visit after every deploy.
-- [ ] **`CLAUDE.md`** describes the GPU landing (files, flag, guardrails, layout contract).
+- [x] **Credits in the app.** A Credits section in the Menu, shown with the GPU landing: ESO / S. Brunier (Milky Way panorama, CC BY 4.0, mandatory), NASA (Earth and Moon imagery), NASA HEASARC (Bright Star Catalog), and a note that the clouds are procedural. Wording from [`ASSETS.md`](ASSETS.md); the initial route stays within budget.
+- [x] **Ignition starts when the Earth and stars are in**, not on a timer (about 4 s today).
+- [x] **Dynamic resolution tells CPU from GPU.** It lowers pixels on frame time alone, which is wrong when JavaScript is the bottleneck.
+- [x] **Main-thread diet,** measured before and after with the fps probe under 4x CPU throttle.
+- [x] **Keyboard and pause** (brief section 8): left and right turn time, N snaps back to now, Space pauses on the current moment, M opens the Menu; every control focusable and named.
+- [x] **Phone title card** centred and balanced from 320 px up.
+- [x] **PWA reload fix,** in its own commit so it can also ship to `main`: returning visitors see the old app for one visit after every deploy.
+- [x] **`CLAUDE.md`** describes the GPU landing (files, flag, guardrails, layout contract).
 
 Quick wins from the owner's try-out:
 
-- [ ] **Auto-tour.** When nobody is touching it, the view moves Float, Stand, Dial and loops; any input stops it; a Menu switch; off under reduced motion.
-- [ ] **Mirror becomes a Menu setting** (Earth: Physical or Mirrored). `?hand=mirror` still sets the starting value.
-- [ ] **Moon phase glyph** on the Moon label, drawn as seen from the Earth, so the label and the sentence agree whatever the camera angle.
+- [x] **Auto-tour.** When nobody is touching it, the view moves Float, Stand, Dial and loops; any input stops it; a Menu switch; off under reduced motion.
+- [x] **Mirror becomes a Menu setting** (Earth: Physical or Mirrored). `?hand=mirror` still sets the starting value.
+- [x] **Moon phase glyph** on the Moon label, drawn as seen from the Earth, so the label and the sentence agree whatever the camera angle.
 
 Done when lint, tests and build pass, the proof scripts below pass (or move only where the report explains it), the budgets hold, and the default route is unchanged.
 
