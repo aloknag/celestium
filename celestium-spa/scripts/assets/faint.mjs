@@ -18,7 +18,7 @@ function mulberry32(a) {
 
 // mw: the processed Milky Way map (RGB, equirectangular in galactic coordinates). bandShare of the stars
 // follow its brightness, the rest are spread evenly over the sphere.
-export function makeFaintStars(mw, { seed = 11, count = 14000, bandShare = 0.55 } = {}) {
+export function makeFaintStars(mw, { seed = 11, count = 36000, bandShare = 0.55 } = {}) {
     const rnd = mulberry32(seed);
     const { width: W, height: H, data, channels } = mw;
     // cumulative weight per pixel: brightness^1.5 times the pixel's solid angle (cos latitude)

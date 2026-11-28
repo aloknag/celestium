@@ -6,7 +6,7 @@ SHA-256 of every master), so change one and change the other. Nothing is fetched
 party: the app serves its own copies from `public/tex/` and `public/data/`.
 
 Masters live in `celestium-spa/assets-src/` (gitignored, never committed). Only the compressed outputs below
-are committed: **0.83 MB in total** (limit 5 MB).
+are committed: **1.0 MB in total** (limit 5 MB).
 
 | Output (committed) | Bytes | Source | Licence / terms | Credit (in-app by M1) |
 | :-- | --: | :-- | :-- | :-- |
@@ -16,7 +16,7 @@ are committed: **0.83 MB in total** (limit 5 MB).
 | `public/tex/2k/moon.*.webp` (1024x512, grey, q80) | 135,950 | NASA Moon Trek WMTS, LRO WAC global mosaic (303 ppd), zoom 3 tiles | NASA media: not copyrighted; credit requested | NASA/GSFC/Arizona State University (LRO WAC) |
 | `public/tex/2k/milkyWay.*.webp` (2048x1024, sRGB, q94) | 38,722 | ESO eso0932a, "The Milky Way panorama", `cdn.eso.org/images/large/eso0932a.jpg` | **CC BY 4.0** | **"ESO/S. Brunier"** (mandatory attribution) |
 | `public/data/stars.*.bin` (9,096 stars) | 72,772 | Yale Bright Star Catalogue, 5th rev. (Hoffleit and Warren), HEASARC table `bsc5p` | HEASARC is a US Government service; no restriction asserted on the catalogue | Yale Bright Star Catalogue via NASA HEASARC |
-| `public/data/faint.*.bin` (14,000 stars) | 112,004 | **Ours: procedural decoration (see flags)** | ours | none needed |
+| `public/data/faint.*.bin` (36,000 stars) | 288,004 | **Ours: procedural decoration (see flags)** | ours | none needed |
 | `public/tex/manifest.json` | 1,234 | ours | ours | none |
 
 Source URLs (all fetched 2026-11-27; hashes in `sources.lock.json`):
@@ -40,7 +40,7 @@ is written (M1); the table above names the source and the party to credit, not t
 | Moon | 128 tiles stitched to 4096x2048, greyscale, Lanczos3 to 1024x512 for Lite and Standard (2048x1024 for Cinematic, untracked), WebP q80. |
 | Milky Way | Equirectangular in galactic coordinates, 2048x1024. A median(5) and a 0.6 px blur remove the photographic stars (the stars come from the two star layers, so they are not doubled), and a galactic-latitude mask `smoothstep(26, 12, abs(b))` removes everything that is not the band (no smudges). WebP q94. |
 | Stars | 9,096 stars with V magnitude and B-V from `bsc5p`, packed to 8 bytes each (int16 direction x3, uint8 magnitude, uint8 colour) behind a 4-byte count. J2000 equatorial; the renderer rotates them to the ecliptic of date. |
-| Faint stars | 14,000 seeded points, magnitude 7 to 10, density weighted by the luminance of the Milky Way map so they cluster where the real sky does. Same 8-byte format. |
+| Faint stars | 36,000 seeded points, magnitude 7 to 10, density weighted by the luminance of the Milky Way map so they cluster where the real sky does. Same 8-byte format. |
 
 ## Flags (read before shipping)
 
