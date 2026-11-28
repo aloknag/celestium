@@ -75,6 +75,35 @@ change at human timescales). Only α, λ, ρ are computed live.
   the sentence below 480 px). `lib/skyLayout.ts` (`SPEC`, `STRIP`) must match the
   overlay's CSS: change one, change the other.
 
+## GPU landing (`/?gl=1`, `src/gl/`)
+
+An opt-in raw-WebGL2 version of the Living Sky (spec `docs/prd/immersive-sky.md`, plan `docs/plans/immersive-sky.md`,
+waves `docs/roadmap.md`, numbers `docs/perf/`). Without `?gl=1` the route is the Canvas 2D landing above, unchanged: same
+DOM text, canvas count, requests and pixels.
+
+- **URL switches** (ignored without `gl=1`; parsed in `lib/glParams.ts`): `q=lite|standard|cinematic`,
+  `frame=float|stand|dial` (pins the view, turns the auto tour off), `pitch=18..90`, `lat`/`lon` (the "you" pin, no
+  geolocation prompt), `t=` (freeze model time), `cap=1` (with `t=`: no SIMULATED badge, for stills), `intro=0|1`,
+  `hand=mirror|physical`, `tour=0|1`, `tourMs=idle,dwell`, `stand=near|far`, `faint=0`, `grid=1`, `perf=1`.
+- **Where things live.** Pure, tested model: `src/lib/sky*.ts` (camera, framing, heading, layout, scrub, time keys, tour,
+  Moon glyph, `skyQuality.ts` = dynamic resolution + fps watchdog) plus `lib/glParams.ts`, `lib/glSettings.ts` (Menu
+  settings, remembered in localStorage, the URL wins). GL code: `src/gl/` (`renderer.ts` orchestrates, `scene.ts` draws,
+  `core/` thin GL wrappers, `labels.ts`, `keys.ts`, `input.ts`, `perf.ts`, `menu.tsx` + `credits.ts` = the Menu section,
+  `gl.css`). All of it is one lazy chunk (`import('../gl')`). Canvas 2D paints first and is the permanent fallback
+  (no WebGL2, context lost twice, or under 20 fps for 5 s).
+- **Guardrails.** Initial route at most +5 kB gzip over `main`: new code goes in the lazy chunk or a GL-only `lib/`
+  module, and Tailwind classes under `src/gl/**` in the lazy sheet `gl.css` (scoped under `.gl-root`, its own
+  `tailwind.gl.config.cjs`; the main config excludes `src/gl/**`). No new runtime dependency, no third-party request,
+  no binary asset without asking first. Honour `prefers-reduced-motion`. Prefer Menu and keyboard to new chrome.
+- **Layout contract.** `lib/skyLayout.ts` (`SPEC`, `STRIP`), `lib/skyOverlayModel.ts` and the overlay CSS
+  (`SkyOverlay.tsx`, `SkyMenu.tsx`) change together; `node scripts/capture/overlap.mjs` must report 0 overlaps.
+- **Assets and credits.** Every file in `public/tex/manifest.json` needs a credit in `src/gl/credits.ts` (a test fails
+  without one) and a row in `docs/ASSETS.md`.
+- **Proof**, from `celestium-spa/`, against `npm run build` + `vite preview` (not the dev server), 5199 this branch and
+  5198 a build of `main`: `scripts/capture/regression.mjs`, `fallback.mjs`, `interact.mjs [--only name]`, `overlap.mjs`,
+  `scripts/perf/fps-probe.mjs`, `scripts/perf/ignition-timing.mjs`; stills `scripts/capture/wave-a.mjs`; the PWA reload
+  repro `scripts/pwa/repro.mjs`.
+
 ## Critical domain rules (don't "fix" these — they are the spec)
 
 - **Null Interval.** `useSolar()` treats `daysElapsed > 360` as `isNull = true`,
