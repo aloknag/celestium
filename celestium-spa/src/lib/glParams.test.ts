@@ -34,9 +34,9 @@ describe('parseGlParams', () => {
         expect(parseGlParams('?gl=1&frame=orbit').frame).toBe('float');
     });
 
-    it('pitch is clamped to 20..90 and junk is ignored', () => {
+    it('pitch is clamped to 18..90 (Cosmos to Dial) and junk is ignored', () => {
         expect(parseGlParams('?gl=1&pitch=45').pitchDeg).toBe(45);
-        expect(parseGlParams('?gl=1&pitch=5').pitchDeg).toBe(20);
+        expect(parseGlParams('?gl=1&pitch=5').pitchDeg).toBe(18);
         expect(parseGlParams('?gl=1&pitch=120').pitchDeg).toBe(90);
         expect(parseGlParams('?gl=1&pitch=abc').pitchDeg).toBeNull();
         expect(parseGlParams('?gl=1').pitchDeg).toBeNull();
@@ -65,10 +65,15 @@ describe('parseGlParams', () => {
         expect(parseGlParams('?gl=1').fixedMs).toBeNull();
     });
 
-    it('stand=near puts the Stand camera on the same side as the user; far (noon at the top) is the default', () => {
-        expect(parseGlParams('?gl=1').standSide).toBe('far');
+    it('cap=1 marks a capture: the fixed time reads as live, with no SIMULATED badge', () => {
+        expect(parseGlParams('?gl=1&t=2026-11-27T16:30:00Z').capture).toBe(false);
+        expect(parseGlParams('?gl=1&t=2026-11-27T16:30:00Z&cap=1').capture).toBe(true);
+    });
+
+    it('stand=auto is the default: near the user below the Dial, far in it; near and far force a side', () => {
+        expect(parseGlParams('?gl=1').standSide).toBe('auto');
         expect(parseGlParams('?gl=1&stand=near').standSide).toBe('near');
-        expect(parseGlParams('?gl=1&stand=sideways').standSide).toBe('far');
+        expect(parseGlParams('?gl=1&stand=far').standSide).toBe('far');
     });
 
     it('grid=1 asks for the debug graticule on the Earth', () => {

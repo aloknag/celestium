@@ -8,14 +8,15 @@ export interface GlParams {
     enabled: boolean;                       // ?gl=1
     tier: Tier | null;                      // ?q=lite|standard|cinematic
     frame: FrameMode;                       // ?frame=float|stand|dial
-    pitchDeg: number | null;                // ?pitch=20..90 (Cosmos..Dial)
+    pitchDeg: number | null;                // ?pitch=18..90 (Cosmos..Dial)
     lat: number;                            // ?lat= the "you" pin (D4: no geolocation prompt)
     lon: number;                            // ?lon=
     fixedMs: number | null;                 // ?t= epoch ms or ISO: freeze model time (deterministic stills)
     perf: boolean;                          // ?perf=1
     intro: 'auto' | 'always' | 'never';     // ?intro=1 forces, ?intro=0 suppresses
     grid: boolean;                          // ?grid=1: debug graticule on the Earth (red = 0°, green = 90°E, cyan = 90°W)
-    standSide: 'far' | 'near';              // ?stand=near: Stand camera on the user's side (noon at the bottom)
+    capture: boolean;                       // ?cap=1: with ?t=, read as live (no SIMULATED badge) for stills and video
+    standSide: 'auto' | 'near' | 'far';     // ?stand=: auto = near the user below the Dial, far in it; near / far force a side
     handedness: Handedness;                 // ?hand=mirror
 }
 
@@ -36,7 +37,7 @@ const inRange = (v: number | null, lo: number, hi: number, fallback: number): nu
 
 const OFF: GlParams = {
     enabled: false, tier: null, frame: 'float', pitchDeg: null, lat: DEFAULT_LAT, lon: DEFAULT_LON,
-    fixedMs: null, perf: false, intro: 'auto', grid: false, standSide: 'far', handedness: 'physical',
+    fixedMs: null, perf: false, intro: 'auto', grid: false, capture: false, standSide: 'auto', handedness: 'physical',
 };
 
 // Without gl=1 every other switch is ignored: the default landing must not change for any URL.
@@ -57,14 +58,15 @@ export function parseGlParams(search: string): GlParams {
         enabled: true,
         tier: tier !== null && TIERS.includes(tier) ? (tier as Tier) : null,
         frame: frame === 'stand' || frame === 'dial' ? frame : 'float',
-        pitchDeg: pitch === null ? null : Math.min(90, Math.max(20, pitch)),
+        pitchDeg: pitch === null ? null : Math.min(90, Math.max(18, pitch)),
         lat: inRange(num(q.get('lat')), -90, 90, DEFAULT_LAT),
         lon: inRange(num(q.get('lon')), -180, 180, DEFAULT_LON),
         fixedMs,
         perf: q.get('perf') === '1',
         intro: intro === '1' ? 'always' : intro === '0' ? 'never' : 'auto',
         grid: q.get('grid') === '1',
-        standSide: q.get('stand') === 'near' ? 'near' : 'far',
+        capture: q.get('cap') === '1',
+        standSide: q.get('stand') === 'near' ? 'near' : q.get('stand') === 'far' ? 'far' : 'auto',
         handedness: q.get('hand') === 'mirror' ? 'mirror' : 'physical',
     };
 }

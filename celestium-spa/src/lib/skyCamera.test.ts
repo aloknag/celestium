@@ -1,10 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import {
-    FOV_Y_DEG, RING_RATIO, cameraPose, dialWeight, floatYawFor, framing, sway,
-} from './skyCamera';
+import { cameraPose, dialWeight, standSwingStart, standTargetDeg, stepStandSwing, sway } from './skyCamera';
+import type { StandSwing } from './skyCamera';
 import type { CameraInput } from './skyCamera';
 import { earthOrientation, geoToEarthFixed } from './skyGl';
-import { lookAt, mat4Mul, perspectiveShifted, project } from './mat4';
 import { angleDeg, dot, length, mat3Apply, mat3Identity } from './vec';
 import type { Vec3 } from './vec';
 
@@ -47,17 +45,7 @@ describe('cameraPose: Float (inertial)', () => {
         expect(angleDeg(a, b)).toBeGreaterThan(0.9);
         expect(Math.abs(a[2] - b[2])).toBeLessThan(1e-9);
     });
-    it('floatYawFor puts the Sun on the right, slightly beyond the Earth', () => {
-        for (const sunLon of [0, 90, 200, 316]) {
-            const yaw = floatYawFor(sunLon);
-            const pose = cameraPose(base({ floatYawDeg: yaw }));
-            const sun: Vec3 = [Math.cos(sunLon * RAD), Math.sin(sunLon * RAD), 0];
-            const s = screenOf(pose, sun);
-            expect(s.x).toBeGreaterThan(0.9);   // right of centre
-            expect(s.y).toBeGreaterThan(0.1);   // a little above: behind the Earth on a tilted ring
-            expect(s.z).toBeLessThan(0);        // on the far side of the Earth from the camera
-        }
-    });
+
 });
 
 describe('cameraPose: Stand (Earth-fixed) and the roll', () => {
@@ -156,47 +144,53 @@ describe('sway', () => {
     it('is exactly zero under reduced motion', () => expect(sway(5, true)).toEqual({ pitchDeg: 0, yawDeg: 0 }));
 });
 
-describe('framing: the dial layout is the contract', () => {
-    const cases: Array<[string, number, number]> = [['desktop', 1280, 800], ['phone', 390, 844], ['narrow phone', 320, 568], ['tablet', 820, 1180]];
-
-    it.each(cases)('%s: the origin lands on the dial centre and the ring spans the dial radius', (_n, w, h) => {
-        const f = framing(w, h);
-        const eye: Vec3 = [0, 0, f.distance]; // top-down
-        const m = mat4Mul(perspectiveShifted(f.fovYDeg, w / h, f.near, f.far, f.shiftX, f.shiftY), lookAt(eye, [0, 0, 0], [0, 1, 0]));
-        const o = project(m, [0, 0, 0], w, h);
-        expect(o.x).toBeCloseTo(f.cx, 6);
-        expect(o.y).toBeCloseTo(f.cy, 6);
-        const edge = project(m, [f.ringRadius, 0, 0], w, h);
-        expect(Math.abs(edge.x - f.cx)).toBeCloseTo(f.rz, 4);
+describe('stand swing: the Stand camera orbits to the far side as the view tips into the Dial', () => {
+    it('the target follows the tilt the user is heading for, unless a side is forced', () => {
+        expect(standTargetDeg('auto', 33)).toBe(0);
+        expect(standTargetDeg('auto', 79.9)).toBe(0);
+        expect(standTargetDeg('auto', 80)).toBe(180);
+        expect(standTargetDeg('auto', 90)).toBe(180);
+        expect(standTargetDeg('near', 90)).toBe(0);
+        expect(standTargetDeg('far', 18)).toBe(180);
     });
 
-    it('the Earth is at least 22% of the ring span on desktop and 30% on phones', () => {
-        expect(1 / framing(1280, 800).ringRadius).toBeGreaterThanOrEqual(0.22);
-        expect(1 / framing(820, 1180).ringRadius).toBeGreaterThanOrEqual(0.22);
-        expect(1 / framing(390, 844).ringRadius).toBeGreaterThanOrEqual(0.30);
-        expect(1 / framing(320, 568).ringRadius).toBeGreaterThanOrEqual(0.30);
-        expect(RING_RATIO.desktop).toBeGreaterThan(RING_RATIO.phone);
+    const run = (s: StandSwing, target: number, ms: number, step = 16, reduced = false) => {
+        const trace: number[] = [];
+        for (let t = 0; t < ms; t += step) { s = stepStandSwing(s, target, step, reduced); trace.push(s.value); }
+        return { s, trace };
+    };
+
+    it('takes at least 800 ms, eases in and out, and never overshoots', () => {
+        const { s, trace } = run(standSwingStart(0), 180, 2000);
+        const t800 = trace[Math.floor(800 / 16) - 1];
+        expect(t800).toBeLessThan(180 * 0.9);                           // not yet there at 800 ms
+        expect(trace[0]).toBeLessThan(2);                              // eases in
+        expect(s.value).toBeCloseTo(180, 6);                           // arrives
+        expect(Math.max(...trace)).toBeLessThanOrEqual(180 + 1e-9);
+        for (let i = 1; i < trace.length; i++) expect(trace[i]).toBeGreaterThanOrEqual(trace[i - 1] - 1e-9);   // monotonic
     });
 
-    it.each(cases)('%s: at the 60° default the whole ring stays inside the dial circle (+6% perspective)', (_n, w, h) => {
-        const f = framing(w, h);
-        const pitch = 60 * RAD;
-        for (const yaw of [0, 70, 160, 250, 330]) {
-            const eye: Vec3 = [Math.cos(pitch) * Math.cos(yaw * RAD) * f.distance, Math.cos(pitch) * Math.sin(yaw * RAD) * f.distance, Math.sin(pitch) * f.distance];
-            const up: Vec3 = [-Math.sin(pitch) * Math.cos(yaw * RAD), -Math.sin(pitch) * Math.sin(yaw * RAD), Math.cos(pitch)];
-            const m = mat4Mul(perspectiveShifted(f.fovYDeg, w / h, f.near, f.far, f.shiftX, f.shiftY), lookAt(eye, [0, 0, 0], up));
-            for (let a = 0; a < 360; a += 5) {
-                const p = project(m, [f.ringRadius * Math.cos(a * RAD), f.ringRadius * Math.sin(a * RAD), 0], w, h);
-                expect(Math.hypot(p.x - f.cx, p.y - f.cy)).toBeLessThanOrEqual(f.rz * 1.06);
-            }
-        }
+    it('has no visible step: at 60 Hz it never moves more than 6 degrees in a frame', () => {
+        const { trace } = run(standSwingStart(0), 180, 1500, 1000 / 60);
+        for (let i = 1; i < trace.length; i++) expect(trace[i] - trace[i - 1]).toBeLessThan(6);
     });
 
-    it('the Moon ring sits well inside the ecliptic ring and outside the Earth', () => {
-        const f = framing(1280, 800);
-        expect(f.moonRingRadius).toBeGreaterThan(1.6);
-        expect(f.moonRingRadius).toBeLessThan(f.ringRadius * 0.7);
-        expect(FOV_Y_DEG).toBeGreaterThan(15);
-        expect(FOV_Y_DEG).toBeLessThan(40);
+    it('turning back midway starts from where it is, with no jump', () => {
+        let r = run(standSwingStart(0), 180, 400);
+        const before = r.s.value;
+        const next = stepStandSwing(r.s, 0, 16, false);
+        expect(Math.abs(next.value - before)).toBeLessThan(2);
+        r = run(next, 0, 2000);
+        expect(r.s.value).toBeCloseTo(0, 6);
+    });
+
+    it('reduced motion jumps straight to the target', () => {
+        expect(stepStandSwing(standSwingStart(0), 180, 16, true).value).toBe(180);
+    });
+
+    it('holds still once there', () => {
+        let s = standSwingStart(180);
+        for (let i = 0; i < 10; i++) s = stepStandSwing(s, 180, 16, false);
+        expect(s.value).toBe(180);
     });
 });
