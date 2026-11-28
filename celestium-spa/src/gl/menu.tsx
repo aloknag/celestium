@@ -107,7 +107,7 @@ function Keys(): ReactElement {
     );
 }
 
-// Who made what: ESO (CC BY 4.0, with a link to the licence), NASA, HEASARC, and a note that the clouds are procedural.
+// Who made what: ESO (CC BY 4.0, with a link to the licence), NASA, HEASARC, what was changed in each, and a note that the clouds are procedural.
 function Credits(): ReactElement {
     return (
         <li className="gl-root">
@@ -131,6 +131,7 @@ function Credits(): ReactElement {
                                 </a>
                             </>
                         )}
+                        {c.changes && <span>{'. Changes: '}{c.changes}{'.'}</span>}
                         {c.note && <span>{': '}{c.note}</span>}
                     </li>
                 ))}

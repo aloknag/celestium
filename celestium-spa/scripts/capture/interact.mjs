@@ -434,6 +434,7 @@ if (want('credits')) {
     const text = await menu.innerText();
     check('credits: the Menu has a Credits section naming ESO/S. Brunier, NASA and HEASARC', /credits/i.test(text) && /ESO\/S\. Brunier/.test(text) && /NASA/.test(text) && /HEASARC/.test(text), JSON.stringify(text.slice(text.search(/credits/i), text.search(/credits/i) + 400)));
     check('credits: and says the clouds are procedural', /clouds[^\n]*procedural/i.test(text) || /procedural/i.test(text));
+    check('credits: every credited work says what was changed, the ESO line "resized and recompressed" (CC BY 4.0 asks for it)', /ESO\/S\. Brunier[^\n]*Changes:[^\n]*resized and recompressed/.test(text) && (text.match(/Changes:/g) ?? []).length === 5, `${(text.match(/Changes:/g) ?? []).length} notices`);
     const lic = menu.locator('a[href="https://creativecommons.org/licenses/by/4.0/"]');
     check('credits: the ESO line links to the CC BY 4.0 licence, opening safely in a new tab', (await lic.count()) === 1 && (await lic.getAttribute('rel')) === 'noopener noreferrer' && (await lic.getAttribute('target')) === '_blank' && /CC BY 4\.0/.test(await lic.innerText()));
     const links = await menu.locator('a[href^="http"]').evaluateAll((as) => as.map((a) => a.getAttribute('href')));

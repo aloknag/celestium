@@ -25,6 +25,16 @@ describe('the credits in the Menu', () => {
         expect(eso?.licence?.url).toBe('https://creativecommons.org/licenses/by/4.0/');
     });
 
+    it('says what was changed in every credited work, in a few words (CC BY 4.0 asks for it)', () => {
+        const credited = CREDITS.filter(c => c.by);
+        expect(credited.length).toBe(5);
+        for (const c of credited) {
+            expect(c.changes, c.what).toBeTruthy();
+            expect(c.changes!.length, c.what).toBeLessThanOrEqual(80);
+        }
+        expect(CREDITS.find(c => c.assets.includes('milkyWay'))?.changes).toMatch(/resized and recompressed/);
+    });
+
     it('credits the NASA imagery and the Bright Star Catalogue, as docs/ASSETS.md words it', () => {
         const by = (a: string) => CREDITS.find(c => c.assets.includes(a))?.by ?? '';
         expect(by('earthDay')).toMatch(/NASA/);

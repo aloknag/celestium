@@ -30,7 +30,9 @@ Source URLs (all fetched 2026-11-27; hashes in `sources.lock.json`):
 **Every row above is credited in the app** (Menu, then Credits, with the GPU landing only), in the wording of the last
 column; `celestium-spa/src/gl/credits.ts` holds it and `src/gl/credits.test.ts` fails when `public/tex/manifest.json`
 ships an asset with no entry there. The ESO line links to the CC BY 4.0 licence; the clouds and the faintest stars are
-said to be procedural. Still open: the NASA lines are the ledger's, not yet compared with each source page's own
+said to be procedural. Each credited work also says in a few words what was changed (CC BY 4.0 asks that changes are
+indicated; the NASA works are shown no less honestly): the short form of the table below, in `credits.ts`, which the
+test insists on. Still open: the NASA lines are the ledger's, not yet compared with each source page's own
 credit line, which someone should do before `?gl=1` becomes the default.
 
 ## What was done to each file
@@ -54,7 +56,8 @@ credit line, which someone should do before `?gl=1` becomes the default.
 2. **Faint stars are "decorative, not catalogued".** They are not real stars; the manifest marks them
    `decorative: true`. They only fill the sky between the 9,096 real ones. They must never be labelled or used to
    point at anything.
-3. **ESO Milky Way is credited in the app** (Menu, Credits): "ESO/S. Brunier", CC BY 4.0, with a link to the licence.
+3. **ESO Milky Way is credited in the app** (Menu, Credits): "ESO/S. Brunier", CC BY 4.0, with a link to the licence
+   and a note of the changes ("stars removed, band isolated, resized and recompressed for the web").
    That condition for making `?gl=1` the default is met.
 4. **NASA SVS was unreachable.** The Deep Star Maps 2020 and CGI Moon Kit files under
    `https://svs.gsfc.nasa.gov/vis/a000000/...` answered HTTP 403 from the build machine (curl and Edge), so they
