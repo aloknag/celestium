@@ -51,12 +51,3 @@ export async function fetchStars(file: string): Promise<StarData> {
     const buf = await res.arrayBuffer();
     return { data: buf.slice(4), count: new DataView(buf).getUint32(0, true) }; // see scripts/assets/stars.mjs
 }
-
-// The catalogue and the decorative faint stars are one draw: records are 8 bytes each, so they concatenate.
-export function joinStars(a: StarData, b: StarData | null): StarData {
-    if (!b) return a;
-    const out = new Uint8Array(a.data.byteLength + b.data.byteLength);
-    out.set(new Uint8Array(a.data), 0);
-    out.set(new Uint8Array(b.data), a.data.byteLength);
-    return { data: out.buffer, count: a.count + b.count };
-}

@@ -32,7 +32,7 @@ import { sectorLabels } from '../lib/skyRing';
 import type { GlFrame, SkyRenderer } from '../lib/skyRenderer';
 import { mat3Apply, mat3Transpose } from '../lib/vec';
 import type { Vec3 } from '../lib/vec';
-import { fetchBitmap, fetchManifest, fetchStars, joinStars, MAP_NAMES } from './assets';
+import { fetchBitmap, fetchManifest, fetchStars, MAP_NAMES } from './assets';
 import type { MapName } from './assets';
 import { createContext, reenableExtensions, watchContext } from './core/context';
 import type { GlCtx } from './core/context';
@@ -73,6 +73,7 @@ export interface GlHandle extends SkyRenderer {
 
 const READY_TIMEOUT_MS = 6000;
 const TEX_FADE_S = 0.8;
+const FAINT_FADE_S = 1.2;
 const TILT_DEG_PER_PX = 0.25;
 const ALL_ON: IntroParts = { sun: 1, ring: 1, moon: 1, stars: 1, milkyWay: 1, earth: 1, lights: 1, atmosphere: 1, title: 0 };
 const TOUCH_EVENTS = ['pointerdown', 'pointermove', 'wheel', 'touchstart', 'keydown'] as const;
@@ -125,6 +126,8 @@ class Renderer implements GlHandle {
     private readonly texFade: Record<MapName, number> = { earthDay: 0, earthLights: 0, clouds: 0, moon: 0, milkyWay: 0 };
     private readonly loaded = new Set<MapName>();
     private starsLoaded = false;
+    private faintLoaded = false;
+    private faintFade = 0;                           // the decorative faint stars fade in when they arrive, after the ignition has begun
     private ready = false;
     private t0 = performance.now();
     private lost = false;
@@ -188,6 +191,8 @@ class Renderer implements GlHandle {
         this.scene = new Scene(this.ctx, this.tier);
         this.loaded.clear();
         this.starsLoaded = false;
+        this.faintLoaded = false;
+        this.faintFade = 0;
         for (const k of MAP_NAMES) this.texFade[k] = 0;
         this.generation++;
         if (this.cssW > 1) this.applySize();
@@ -197,26 +202,35 @@ class Renderer implements GlHandle {
     private async loadAssets(gen: number): Promise<void> {
         const manifest = await fetchManifest(this.tier.textureSet);
         if (!manifest || gen !== this.generation || this.disposed) return;
-        Promise.all([
-            fetchStars(manifest.stars.file),
-            manifest.faintStars && this.o.params.faint ? fetchStars(manifest.faintStars.file).catch(() => null) : Promise.resolve(null),
-        ]).then(([bright, faint]) => {
-            if (gen !== this.generation || this.disposed) return;
-            const s = joinStars(bright, faint);
-            this.scene.setStars(s.data, s.count);
-            this.starsLoaded = true;
-        }).catch(e => console.warn('stars:', e));
-        for (const name of MAP_NAMES) {
+        const live = () => gen === this.generation && !this.disposed;
+        const loadMap = (name: MapName): Promise<void> => {
             const m = manifest.maps[name];
-            fetchBitmap(m.file).then(async bmp => {
+            return fetchBitmap(m.file).then(async bmp => {
                 await new Promise<void>(r => requestAnimationFrame(() => r())); // spread the uploads over frames
-                if (gen !== this.generation || this.disposed || this.lost) { bmp.close(); return; }
+                if (!live() || this.lost) { bmp.close(); return; }
                 const tex = texFromBitmap(this.ctx.gl, bmp, { kind: m.channels === 1 ? 'grey' : 'srgb', maxAniso: Math.min(8, this.ctx.caps.maxAniso) });
                 bmp.close();
                 this.scene.setTexture(name, tex);
                 this.loaded.add(name);
             }).catch(e => console.warn(`${name}:`, e));
-        }
+        };
+        const loadStars = (): Promise<void> => fetchStars(manifest.stars.file).then(s => {
+            if (!live()) return;
+            this.scene.setStars(s.data, s.count);
+            this.starsLoaded = true;
+        }).catch(e => console.warn('stars:', e));
+        const loadFaint = (): Promise<void> => (manifest.faintStars && this.o.params.faint ? fetchStars(manifest.faintStars.file).then(s => {
+            if (!live()) return;
+            this.scene.setFaintStars(s.data, s.count);
+            this.faintLoaded = true;
+        }).catch(() => undefined) : Promise.resolve());
+        // The ignition needs the Earth and the catalogue stars: that is what its first lit frame draws. The rest is asked
+        // for once those are in, so on a slow link it does not take bandwidth from the part that decides when the sky
+        // comes on; each piece fades in as it arrives (the maps with texFade, the faint stars with faintFade).
+        await Promise.all([loadMap('earthDay'), loadStars()]);
+        if (!live()) return;
+        for (const name of MAP_NAMES) if (name !== 'earthDay') void loadMap(name);
+        void loadFaint();
     }
 
     private onLost(): void {
@@ -435,6 +449,7 @@ class Renderer implements GlHandle {
             twinkle: !frame.reduced,
             fx: { sun: this.sunDim * parts.sun, ring: parts.ring, moon: parts.moon, stars: parts.stars, milkyWay: parts.milkyWay, earth: parts.earth, lights: parts.lights, atmosphere: parts.atmosphere },
             texFade: { ...this.texFade },
+            faintFade: this.faintFade,
             grid: this.o.params.grid,
             rects: this.rects,
             ppu: f.ppu,
@@ -501,6 +516,7 @@ class Renderer implements GlHandle {
         this.lastMs = frame.date.getTime();
         const dt = Math.min(frame.dtMs, 100) / 1000;
         for (const k of MAP_NAMES) if (this.loaded.has(k)) this.texFade[k] = Math.min(1, this.texFade[k] + dt / TEX_FADE_S);
+        if (this.faintLoaded) this.faintFade = Math.min(1, this.faintFade + dt / FAINT_FADE_S);
         const k = frame.reduced ? 1 : 1 - Math.exp(-dt / 0.18);      // reduced motion: the camera does not glide, it cuts
         this.cam.pitch += (this.cam.pitchTarget - this.cam.pitch) * k;
         this.cam.blend += (this.cam.blendTarget - this.cam.blend) * k;
@@ -534,7 +550,7 @@ class Renderer implements GlHandle {
         if (act.fallback) this.o.onFallback('slower than 20 fps for 5 s');
         this.perf.paint(performance.now());
 
-        if (!this.ready && ((this.loaded.size === MAP_NAMES.length && this.starsLoaded) || performance.now() - this.t0 > READY_TIMEOUT_MS)) {
+        if (!this.ready && ((this.loaded.has('earthDay') && this.starsLoaded) || performance.now() - this.t0 > READY_TIMEOUT_MS)) {
             this.ready = true;
             this.perf.arm(performance.now());
             this.o.canvas.dataset.glReady = '1';

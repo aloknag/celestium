@@ -44,6 +44,7 @@ export interface SceneState {
     timeSec: number; cloudSpin: number; twinkle: boolean;
     fx: Fx;
     texFade: Record<MapName, number>;
+    faintFade: number;                                        // the decorative faint stars fade in (0..1) once they are loaded
     grid: boolean;
     rects: Rect[];                                            // overlay text and controls: the ring hairline fades near them
     ppu: number;                                              // Earth radius in CSS px, for screen-space sizes
@@ -64,6 +65,8 @@ export class Scene {
     private readonly empty: WebGLVertexArrayObject;
     private starVao: WebGLVertexArrayObject | null = null;
     private starCount = 0;
+    private faintVao: WebGLVertexArrayObject | null = null;
+    private faintCount = 0;
     private readonly ringVao: WebGLVertexArrayObject;
     private readonly ringCount: number;
     private readonly ringData: Float32Array;                   // unit ring: ax ay az bx by bz r g b a lon kind per instance
@@ -132,6 +135,17 @@ export class Scene {
             { buffer: b, loc: 1, size: 2, type: gl.UNSIGNED_BYTE, normalized: true, stride: 8, offset: 6 },
         ]);
         this.starCount = count;
+    }
+
+    // The decorative faint stars: the same point sprites in a second buffer, drawn after the catalogue and faded in on their own.
+    setFaintStars(data: ArrayBuffer, count: number): void {
+        const gl = this.gl;
+        const b = makeBuffer(gl, data);
+        this.faintVao = makeVao(gl, [
+            { buffer: b, loc: 0, size: 3, type: gl.SHORT, normalized: true, stride: 8, offset: 0 },
+            { buffer: b, loc: 1, size: 2, type: gl.UNSIGNED_BYTE, normalized: true, stride: 8, offset: 6 },
+        ]);
+        this.faintCount = count;
     }
 
     // canvasW/H are device pixels of the canvas; scale is the dynamic resolution factor.
@@ -258,6 +272,16 @@ export class Scene {
             gl.uniform1f(p.loc('uGain'), s.fx.stars);
             gl.bindVertexArray(this.starVao);
             gl.drawArrays(gl.POINTS, 0, this.starCount);
+            gl.bindVertexArray(this.empty);
+        }
+        if (this.starVao && this.faintVao && this.faintCount > 0 && s.faintFade > 0) {
+            const p = this.p.stars;
+            gl.useProgram(p.p);
+            gl.enable(gl.BLEND);
+            gl.blendFunc(gl.ONE, gl.ONE);
+            gl.uniform1f(p.loc('uGain'), s.fx.stars * s.faintFade);
+            gl.bindVertexArray(this.faintVao);
+            gl.drawArrays(gl.POINTS, 0, this.faintCount);
             gl.bindVertexArray(this.empty);
         }
 
@@ -392,6 +416,7 @@ export class Scene {
         gl.deleteBuffer(this.maskBuf);
         gl.deleteVertexArray(this.ringVao);
         if (this.starVao) gl.deleteVertexArray(this.starVao);
+        if (this.faintVao) gl.deleteVertexArray(this.faintVao);
         gl.deleteVertexArray(this.empty);
     }
 }
