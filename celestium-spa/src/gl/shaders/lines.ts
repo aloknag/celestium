@@ -11,9 +11,10 @@ layout(location = 2) in vec4 aColor;
 layout(location = 3) in vec2 aLonKind;
 uniform mat4 uVP;
 uniform float uScale;         // ring radius in Earth radii: the geometry is built on a unit ring
+uniform float uMoonScale;     // Moon ring radius in Earth radii
+uniform float uCss;           // render-target pixels per CSS pixel
 uniform vec2 uRes;            // render-target px
 uniform float uHair;          // line width in render-target px
-uniform float uPxPerDeg;      // CSS px per degree of ring: below ~3 the 1-degree ticks melt into a smear
 uniform float uSunLon;
 uniform vec2 uSector;         // the Sun's sector, [start, end) in degrees, end may exceed 360
 uniform float uReveal;        // 0..1: ring drawn outward from the Sun
@@ -21,9 +22,17 @@ uniform float uGain;
 out float vDist;
 out vec4 vColor;
 
+vec2 screenOf(vec3 p) {
+    vec4 c = uVP * vec4(p, 1.0);
+    return (c.xy / c.w * 0.5 + 0.5) * uRes;
+}
+
 void main() {
-    vec4 ca = uVP * vec4(aA * uScale, 1.0);
-    vec4 cb = uVP * vec4(aB * uScale, 1.0);
+    float lon = aLonKind.x;
+    float kind = aLonKind.y;
+    float sc = kind > 3.5 ? uMoonScale : uScale;
+    vec4 ca = uVP * vec4(aA * sc, 1.0);
+    vec4 cb = uVP * vec4(aB * sc, 1.0);
     vec2 sa = (ca.xy / ca.w * 0.5 + 0.5) * uRes;
     vec2 sb = (cb.xy / cb.w * 0.5 + 0.5) * uRes;
     vec2 d = sb - sa;
@@ -38,11 +47,14 @@ void main() {
     gl_Position = vec4((s / uRes * 2.0 - 1.0) * c.w, c.z, c.w);
     vDist = side * pad;
 
-    float lon = aLonKind.x;
-    float kind = aLonKind.y;
     float alpha = aColor.a;
     vec3 rgb = aColor.rgb;
-    if (kind > 0.5 && kind < 1.5) alpha *= smoothstep(1.8, 4.2, uPxPerDeg);       // 1-degree ticks
+    if (kind > 0.5 && kind < 2.5) {                                                // 1 and 10 degree ticks: thin them as they crowd
+        float per = kind < 1.5 ? 1.0 : 10.0;
+        float a0 = radians(lon), a1 = radians(lon + per);
+        float spacing = length(screenOf(vec3(cos(a1), sin(a1), 0.0) * uScale) - screenOf(vec3(cos(a0), sin(a0), 0.0) * uScale)) / uCss;
+        alpha *= smoothstep(2.6, 4.4, spacing);
+    }
     float inSector = step(mod(lon - uSector.x + 360.0, 360.0), uSector.y - uSector.x);
     if (kind < 0.5 || kind > 2.5 && kind < 3.5) {                                  // ring and sector ticks
         rgb = mix(rgb, vec3(1.0, 0.81, 0.54), inSector);

@@ -10,11 +10,15 @@
 import { SPEC } from './skyLayout';
 import { overlayClass, overlayRects, pointInRects } from './skyOverlayModel';
 import type { OverlayClass, Rect } from './skyOverlayModel';
+import { cross, normalize } from './vec';
+import type { Vec3 } from './vec';
 
 const RAD = Math.PI / 180;
 
 export const FOV_Y_DEG = 26;           // a mild lens: depth without the wide-angle stretch, and a ring that still fits under the sentence
-export const DEFAULT_PITCH_DEG = 33;   // elevation above the ecliptic: a wide ellipse (aspect ~0.55), familiar globe
+export const DEFAULT_PITCH_DEG = 31;   // elevation above the ecliptic at rest: a wide ellipse (aspect ~0.52), familiar globe
+export const SWAY_PITCH_DEG = 2;       // the idle breathing tips the camera by up to this much either way
+export const FIT_PITCH_DEG = DEFAULT_PITCH_DEG + SWAY_PITCH_DEG;   // the composition is fitted for the top of the sway, so it never zooms with it
 export const PITCH_MIN_DEG = 18;       // Cosmos
 export const PITCH_MID_DEG = 60;       // a mid tilt
 export const PITCH_DIAL_DEG = 90;      // the flat clock face
@@ -54,6 +58,37 @@ function circleOffsets(elevRad: number, ppu: number, fPx: number, r: number, n: 
     return out;
 }
 
+// A camera as the framing needs it: where it looks from (unit vector from the Earth) and its up. Float is
+// heading-locked, so the ring is a plain ellipse; Stand and the Dial are Earth-fixed and the ring arrives
+// rolled and tilted by the Earth's axial tilt, so the framing works from the camera itself.
+export interface FramingPose { eyeDir: Vec3; up: Vec3 }
+
+const floatPose = (elevDeg: number): FramingPose => {
+    const e = Math.min(90, Math.max(8, elevDeg)) * RAD;
+    return { eyeDir: [Math.cos(e), 0, Math.sin(e)], up: [-Math.sin(e), 0, Math.cos(e)] };
+};
+
+// Screen offsets (CSS px, y down) from the Earth's own position of a ring of radius r in the ecliptic plane,
+// camera at distance fPx/ppu. Same maths as buildView: depth = distance - P.eyeDir, x = P.right, y = -P.up.
+function ringOffsetsFor(pose: FramingPose, ppu: number, fPx: number, r: number, n: number): Pt[] {
+    const E = pose.eyeDir, up = pose.up;
+    const right = normalize(cross([-E[0], -E[1], -E[2]], up));
+    const d = fPx / ppu;
+    const out: Pt[] = [];
+    for (let i = 0; i < n; i++) {
+        const a = (i / n) * 2 * Math.PI, px = r * Math.cos(a), py = r * Math.sin(a);
+        const depth = d - (px * E[0] + py * E[1]);
+        out.push([(fPx * (px * right[0] + py * right[1])) / depth, (-fPx * (px * up[0] + py * up[1])) / depth]);
+    }
+    return out;
+}
+
+// Absolute screen points (CSS px) of a circle of radius r (Earth radii) in the ecliptic plane, for any camera.
+export function projectCircleFor(f: Framing, pose: FramingPose, r: number, n = 180): Pt[] {
+    const fPx = f.distance * f.ppu;
+    return ringOffsetsFor(pose, f.ppu, fPx, r, n).map(([x, y]) => [f.cx + x, f.cy + y]);
+}
+
 // Absolute screen points (CSS px) of a circle of radius r (Earth radii) in the ecliptic plane.
 export function projectCircle(f: Framing, elevDeg: number, r: number, n = 180): Pt[] {
     const fPx = f.distance * f.ppu;
@@ -76,7 +111,7 @@ export function framingMetrics(f: Framing, elevDeg: number, w: number, h: number
     };
 }
 
-const TOP_MARGIN = 8, BOTTOM_MARGIN = 8, RING_CLEAR = 6, LABEL_CLEAR = 4;
+const TOP_MARGIN = 8, BOTTOM_MARGIN = 8, RING_CLEAR = 5, LABEL_CLEAR = 4;
 
 // A vertical position for the Earth such that no ring or label point lands in a text rectangle and the
 // visible part of the ring stays on screen; the one closest to `prefer`, or null.
@@ -99,20 +134,19 @@ function solveCy(cx: number, w: number, h: number, ring: Pt[], labels: Pt[], rec
 
 // The search: shrink the Earth until the ring fits the width rule and a vertical position exists that keeps
 // the ring and its labels clear of the text. Returns the Earth's size and vertical position.
-function fit(w: number, h: number, elevDeg: number): { ppu: number; cy: number } {
+function fit(w: number, h: number, pose: FramingPose): { ppu: number; cy: number } {
     const cls = overlayClass(w, h);
     const R = RING_RATIO[cls];
     const rects = overlayRects(w, h);
-    const e = Math.min(90, Math.max(8, elevDeg)) * RAD;
     const fPx = (h / 2) / Math.tan((FOV_Y_DEG * RAD) / 2);
     const cx = cls === 'short' ? (SPEC.corner.right + w) / 2 : w / 2;        // short window: right of the readout
     let ppu = cls === 'phone' ? 0.25 * w : cls === 'short' ? 0.21 * h : 0.13 * w; // Earth radius: 50 % / 42 % of the height / 26 % of the width
     const prefer = h * (cls === 'phone' ? 0.47 : 0.45);
     let cy = h / 2;
-    for (let i = 0; i < 80; i++) {
-        const ring = circleOffsets(e, ppu, fPx, R, 144);
-        const labels = circleOffsets(e, ppu, fPx, R + LABEL_GAP_PX / ppu, 144);
-        const moon = circleOffsets(e, ppu, fPx, R * MOON_RING_SHARE[cls], 72);
+    for (let i = 0; i < 240; i++) {
+        const ring = ringOffsetsFor(pose, ppu, fPx, R, 360);        // dense enough that a rectangle's corner cannot hide between two samples
+        const labels = ringOffsetsFor(pose, ppu, fPx, R + LABEL_GAP_PX / ppu, 360);
+        const moon = ringOffsetsFor(pose, ppu, fPx, R * MOON_RING_SHARE[cls], 72);
         const maxDx = Math.max(...ring.map(p => Math.abs(p[0])));
         const moonDx = Math.max(...moon.map(p => Math.abs(p[0])));
         const fitsX = cls === 'desktop' ? maxDx <= 0.43 * w
@@ -122,20 +156,19 @@ function fit(w: number, h: number, elevDeg: number): { ppu: number; cy: number }
             const solved = solveCy(cx, w, h, ring, labels, rects, prefer);
             if (solved !== null) { cy = solved; break; }
         }
-        ppu *= 0.97;
+        ppu *= 0.985;
     }
     return { ppu, cy };
 }
 
 // The full framing for a given Earth size and position (what fit() found, or an interpolation of it).
-export function framingAt(w: number, h: number, elevDeg: number, ppu: number, cy: number): Framing {
+export function framingAtPose(w: number, h: number, pose: FramingPose, ppu: number, cy: number): Framing {
     const cls = overlayClass(w, h);
     const R = RING_RATIO[cls];
-    const e = Math.min(90, Math.max(8, elevDeg)) * RAD;
     const fPx = (h / 2) / Math.tan((FOV_Y_DEG * RAD) / 2);
     const cx = cls === 'short' ? (SPEC.corner.right + w) / 2 : w / 2;
     const distance = fPx / ppu;
-    const semiMajor = Math.max(...circleOffsets(e, ppu, fPx, R, 144).map(p => Math.abs(p[0])));
+    const semiMajor = Math.max(...ringOffsetsFor(pose, ppu, fPx, R, 144).map(p => Math.abs(p[0])));
     return {
         fovYDeg: FOV_Y_DEG,
         distance,
@@ -150,9 +183,18 @@ export function framingAt(w: number, h: number, elevDeg: number, ppu: number, cy
     };
 }
 
-export function framing(w: number, h: number, elevDeg: number = DEFAULT_PITCH_DEG): Framing {
-    const { ppu, cy } = fit(w, h, elevDeg);
-    return framingAt(w, h, elevDeg, ppu, cy);
+export function framingAt(w: number, h: number, elevDeg: number, ppu: number, cy: number): Framing {
+    return framingAtPose(w, h, floatPose(elevDeg), ppu, cy);
+}
+
+// The framing for any camera pose: Float, Stand, the Dial or anything in between.
+export function framingFor(w: number, h: number, pose: FramingPose): Framing {
+    const { ppu, cy } = fit(w, h, pose);
+    return framingAtPose(w, h, pose, ppu, cy);
+}
+
+export function framing(w: number, h: number, elevDeg: number = FIT_PITCH_DEG): Framing {
+    return framingFor(w, h, floatPose(elevDeg));
 }
 
 // Per-frame framing: the search runs once per whole degree (and is remembered), and a tilt in between is a
@@ -163,7 +205,7 @@ function solvedAt(w: number, h: number, deg: number): { ppu: number; cy: number 
     let v = solved.get(key);
     if (!v) {
         if (solved.size > 600) solved.clear();
-        v = fit(w, h, deg);
+        v = fit(w, h, floatPose(deg));
         solved.set(key, v);
     }
     return v;

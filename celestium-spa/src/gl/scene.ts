@@ -4,7 +4,6 @@
 // Pass order: sky (Milky Way) -> stars -> Earth -> Moon -> hairlines -> Sun, all into one HDR target at
 // the render scale; then an optional quarter-resolution bloom and ONE composite pass to the canvas.
 import { buildRing } from '../lib/skyRing';
-import { MOON_RING_SHARE } from '../lib/skyCamera';
 import type { Mat3, Vec3 } from '../lib/vec';
 import type { Mat4 } from '../lib/mat4';
 import type { TierSpec } from '../lib/skyQuality';
@@ -37,17 +36,18 @@ export interface SceneState {
     sunDir: Vec3; sunPos: Vec3; earthRot: Mat3; youEF: Vec3;
     moonPos: Vec3; moonRot: Mat3; moonRadius: number; earthshine: number;
     skyRot: Mat3; sceneToGal: Mat3;
-    ringRadius: number; sunLon: number; sunSector: [number, number];
+    ringRadius: number; moonRingRadius: number; sunLon: number; sunSector: [number, number];
     // animation
     timeSec: number; cloudSpin: number; twinkle: boolean;
     fx: Fx;
     texFade: Record<MapName, number>;
     grid: boolean;
+    ppu: number;                                              // Earth radius in CSS px, for screen-space sizes
 }
 
 // Where the galactic centre sits in the ESO panorama (u). Longitude increases to the left.
 const MW_GC_U = 0.49;
-const MW_GAIN = 0.34;
+const MW_GAIN = 0.5;
 const EXPOSURE = 1.0;
 
 type Slot = 'sky' | 'stars' | 'earth' | 'moon' | 'sun' | 'lines' | 'bright' | 'blur' | 'composite';
@@ -89,7 +89,7 @@ export class Scene {
         if (!empty) throw new Error('createVertexArray failed');
         this.empty = empty;
 
-        const ring = buildRing(1, MOON_RING_SHARE);          // unit ring, scaled by uScale
+        const ring = buildRing(1, 1);                          // unit rings, scaled by uScale and uMoonScale
         this.ringCount = ring.count;
         const rb = makeBuffer(gl, ring.data);
         const S = 48;
@@ -277,9 +277,10 @@ export class Scene {
             gl.useProgram(p.p);
             gl.uniformMatrix4fv(p.loc('uVP'), false, s.vp);
             gl.uniform1f(p.loc('uScale'), s.ringRadius);
+            gl.uniform1f(p.loc('uMoonScale'), s.moonRingRadius);
+            gl.uniform1f(p.loc('uCss'), px);
             gl.uniform2f(p.loc('uRes'), t.w, t.h);
             gl.uniform1f(p.loc('uHair'), Math.max(1, 1.0 * px));      // one CSS pixel, at least one device pixel
-            gl.uniform1f(p.loc('uPxPerDeg'), (s.rz * Math.PI) / 180);
             gl.uniform1f(p.loc('uSunLon'), s.sunLon);
             gl.uniform2fv(p.loc('uSector'), s.sunSector);
             gl.uniform1f(p.loc('uReveal'), s.fx.ring);
@@ -291,7 +292,7 @@ export class Scene {
         {
             const p = this.p.sun;
             gl.useProgram(p.p);
-            this.billboard(p, s, s.sunPos, 2.1);
+            this.billboard(p, s, s.sunPos, 1.0);
             gl.uniform1f(p.loc('uIntensity'), s.fx.sun);
             gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         }

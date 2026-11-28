@@ -1,22 +1,38 @@
 // The WebGL2 SkyRenderer: turns a GlFrame (model time) into a SceneState with the pure functions in
 // src/lib, owns the context lifecycle, loads the textures and keeps the DOM labels in step.
 import { constellationAtLongitude, constellationSectors } from '../lib/sky';
-import type { GlParams } from '../lib/glParams';
-import { lookAt, mat4Mul, perspectiveShifted, project } from '../lib/mat4';
-import { cameraPose, dialWeight, floatYawFor, framing, sway } from '../lib/skyCamera';
+import type { FrameMode, GlParams } from '../lib/glParams';
+import { project } from '../lib/mat4';
+import { buildView, cameraPose, dialWeight, standSwingStart, standTargetDeg, stepStandSwing, sway } from '../lib/skyCamera';
+import type { StandSwing, View } from '../lib/skyCamera';
+import { DEFAULT_PITCH_DEG, framingAtPose, framingFor, PITCH_DIAL_DEG, PITCH_MIN_DEG, SWAY_PITCH_DEG } from '../lib/skyFraming';
+import type { Framing } from '../lib/skyFraming';
+import { chooseFloatYaw } from '../lib/skyHeading';
+import type { Heading } from '../lib/skyHeading';
+import { distanceToRects, glareDim, overlayRects } from '../lib/skyOverlayModel';
+import type { Rect } from '../lib/skyOverlayModel';
 import { earthOrientation, eqjToScene, galacticToScene, geoToEarthFixed, moonState, MOON_EARTH_RATIO, sunDirection } from '../lib/skyGl';
+import { INTRO_MS, introClock, introParts, labelProgress, markIgnited, readIgnited, shouldPlayIntro } from '../lib/skyIntro';
+import type { IntroParts } from '../lib/skyIntro';
+import { pickTarget } from '../lib/skyPick';
+import { dragBy, grab, initialScrub, isScrubbed, pxToMs, release, stepScrub } from '../lib/skyScrub';
+import type { ScrubState } from '../lib/skyScrub';
+import { initialSpin, stepSpin } from '../lib/skySpin';
+import type { SpinState } from '../lib/skySpin';
 import { pickTier, TIERS } from '../lib/skyQuality';
 import type { DeviceInfo, TierSpec } from '../lib/skyQuality';
 import { sectorLabels } from '../lib/skyRing';
 import type { GlFrame, SkyRenderer } from '../lib/skyRenderer';
-import { cross, mat3Transpose, normalize } from '../lib/vec';
+import { mat3Apply, mat3Transpose } from '../lib/vec';
 import type { Vec3 } from '../lib/vec';
-import { fetchBitmap, fetchManifest, fetchStars, MAP_NAMES } from './assets';
+import { fetchBitmap, fetchManifest, fetchStars, joinStars, MAP_NAMES } from './assets';
 import type { MapName } from './assets';
 import { createContext, watchContext } from './core/context';
 import type { GlCtx } from './core/context';
 import { texFromBitmap } from './core/textures';
+import { attachInput } from './input';
 import { Labels } from './labels';
+import { PerfMonitor } from './perf';
 import { Scene } from './scene';
 import type { SceneState } from './scene';
 
@@ -32,10 +48,18 @@ export interface GlHandle extends SkyRenderer {
     readonly tier: TierSpec;
     readonly renderer: string;
     isReady(): boolean;
+    reveal(): void;                          // the GPU canvas is on screen: play the ignition (first visit only)
+    step(dtMs: number): number;              // advance the scrub physics; the offset (model ms) to add to the clock
+    isScrubbed(): boolean;                   // the clock shows a time the user turned to: SIMULATED
+    frame(): FrameMode;                      // which frame the camera is heading for
+    setFrame(f: FrameMode): void;
 }
 
 const READY_TIMEOUT_MS = 6000;
 const TEX_FADE_S = 0.8;
+const TILT_DEG_PER_PX = 0.25;
+const ALL_ON: IntroParts = { sun: 1, ring: 1, moon: 1, stars: 1, milkyWay: 1, earth: 1, lights: 1, atmosphere: 1, title: 0 };
+const SUN_GLOW = 0.5;                            // Earth radii: where the Sun's glow has faded out
 const SECTORS = constellationSectors();
 const norm360 = (x: number) => ((x % 360) + 360) % 360;
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
@@ -53,13 +77,19 @@ class Renderer implements GlHandle {
     private readonly o: GlOptions;
     private scene!: Scene;
     private readonly labels: Labels;
-    private readonly labelDefs = sectorLabels(1, 0.075);
+    private readonly labelDefs = sectorLabels(1, 0);
     private readonly unwatch: () => void;
     private cssW = 1;
     private cssH = 1;
     private dpr = 1;
     private renderScale = 1;
-    private floatYaw: number | null = null;
+    private heading: Heading | null = null;             // chosen once per size: the Float camera is inertial
+    private swing: StandSwing;
+    private rects: Rect[] = [];
+    private sunDim = 1;
+    private fitKey = '';
+    private fitWant: Framing | null = null;                     // the solver's answer for the last camera, reused until the camera moves
+    private fit: { ppu: number; cy: number } | null = null;   // the Earth's size and place, eased so a solver step never shows
     private readonly cam: { pitch: number; blend: number; pitchTarget: number; blendTarget: number };
     private readonly texFade: Record<MapName, number> = { earthDay: 0, earthLights: 0, clouds: 0, moon: 0, milkyWay: 0 };
     private readonly loaded = new Set<MapName>();
@@ -71,6 +101,14 @@ class Renderer implements GlHandle {
     private disposed = false;
     private generation = 0;
     private bodiesAt = -Infinity;
+    private scrub: ScrubState = initialScrub();
+    private spin: SpinState | null = null;
+    private camView: { view: View; moonR: number; ppu: number } | null = null;   // last frame's camera, for picking
+    private intro: { state: 'wait' | 'play' | 'done'; start: number; skippedAt: number | null };
+    private readonly detachInput: () => void;
+    private readonly perf: PerfMonitor;
+    private unmountPerf: (() => void) | null = null;
+    private readonly onKey: () => void;
 
     constructor(ctx: GlCtx, o: GlOptions) {
         this.ctx = ctx;
@@ -82,10 +120,31 @@ class Renderer implements GlHandle {
             coarse: window.matchMedia('(pointer: coarse)').matches, renderer: ctx.caps.renderer,
         };
         this.tier = TIERS[o.params.tier ?? pickTier(dev)];
-        const pitch = o.params.pitchDeg ?? (o.params.frame === 'dial' ? 90 : 60);
+        const pitch = o.params.pitchDeg ?? (o.params.frame === 'dial' ? PITCH_DIAL_DEG : DEFAULT_PITCH_DEG);
         const blend = o.params.frame === 'stand' ? 1 : 0;
         this.cam = { pitch, blend, pitchTarget: pitch, blendTarget: blend };
+        this.swing = standSwingStart(standTargetDeg(o.params.standSide, pitch));
         this.labels = new Labels(o.host, this.labelDefs);
+        const storage = (() => { try { return window.localStorage; } catch { return null; } })();
+        const mode = o.params.intro === 'auto' && (o.params.capture || o.params.fixedMs !== null) ? 'never' : o.params.intro;
+        const play = shouldPlayIntro({ reduced: window.matchMedia('(prefers-reduced-motion: reduce)').matches, seenBefore: readIgnited(storage), mode });
+        this.intro = { state: play ? 'wait' : 'done', start: 0, skippedAt: null };
+        this.onKey = () => this.interact();
+        window.addEventListener('keydown', this.onKey);
+        this.detachInput = attachInput(o.canvas, {
+            pick: (x, y) => (this.camView ? pickTarget(this.camView.view, x, y, this.cssW, this.cssH, this.camView.moonR) : 'tilt'),
+            grab: () => { this.scrub = grab(this.scrub); },
+            scrub: (dx, dtMs) => {
+                const sign = this.o.params.handedness === 'mirror' ? -1 : 1;   // the mirrored view turns the surface the other way on screen
+                this.scrub = dragBy(this.scrub, sign * pxToMs(dx, this.camView?.ppu ?? 150), dtMs);
+            },
+            release: () => { this.scrub = release(this.scrub); },
+            tilt: (dy) => { this.cam.pitchTarget = clamp(this.cam.pitchTarget + dy * TILT_DEG_PER_PX, PITCH_MIN_DEG, PITCH_DIAL_DEG); },
+            reset: () => this.setFrame('float'),
+            interact: () => this.interact(),
+        });
+        this.perf = new PerfMonitor({ tier: this.tier.tier, renderer: ctx.caps.renderer, dpr: window.devicePixelRatio || 1, canvasDpr: 1 });
+        if (o.params.perf) this.unmountPerf = this.perf.mount(o.host);
         this.initScene();
         this.unwatch = watchContext(o.canvas, () => this.onLost(), () => this.onRestored());
         o.canvas.dataset.glTier = this.tier.tier;
@@ -105,8 +164,12 @@ class Renderer implements GlHandle {
     private async loadAssets(gen: number): Promise<void> {
         const manifest = await fetchManifest(this.tier.textureSet);
         if (!manifest || gen !== this.generation || this.disposed) return;
-        fetchStars(manifest.stars.file).then(s => {
+        Promise.all([
+            fetchStars(manifest.stars.file),
+            manifest.faintStars ? fetchStars(manifest.faintStars.file).catch(() => null) : Promise.resolve(null),
+        ]).then(([bright, faint]) => {
             if (gen !== this.generation || this.disposed) return;
+            const s = joinStars(bright, faint);
             this.scene.setStars(s.data, s.count);
             this.starsLoaded = true;
         }).catch(e => console.warn('stars:', e));
@@ -138,9 +201,39 @@ class Renderer implements GlHandle {
 
     isReady(): boolean { return this.ready; }
 
+    // Any input skips the ignition (it sprints to its end rather than cutting); before it starts, it cancels it.
+    private interact(): void {
+        if (this.intro.state === 'wait') this.intro.state = 'done';
+        else if (this.intro.state === 'play' && this.intro.skippedAt === null) this.intro.skippedAt = performance.now() - this.intro.start;
+    }
+
+    reveal(): void {
+        if (this.intro.state === 'wait') this.intro = { state: 'play', start: performance.now(), skippedAt: null };
+    }
+
+    step(dtMs: number): number {
+        if (!this.scrub.dragging) this.scrub = stepScrub(this.scrub, Math.min(dtMs, 1000));
+        return this.scrub.offsetMs;
+    }
+
+    isScrubbed(): boolean { return isScrubbed(this.scrub); }
+
+    frame(): FrameMode {
+        return this.cam.pitchTarget >= 80 ? 'dial' : this.cam.blendTarget >= 0.5 ? 'stand' : 'float';
+    }
+
+    setFrame(f: FrameMode): void {
+        const rest = this.o.params.pitchDeg ?? DEFAULT_PITCH_DEG;
+        if (f === 'dial') { this.cam.pitchTarget = PITCH_DIAL_DEG; return; }
+        this.cam.blendTarget = f === 'stand' ? 1 : 0;
+        if (this.cam.pitchTarget >= 75 || f === 'float') this.cam.pitchTarget = Math.min(rest, 75);
+    }
+
     resize(width: number, height: number, dpr: number): void {
-        this.cssW = Math.max(1, width);
-        this.cssH = Math.max(1, height);
+        const w = Math.max(1, width), h = Math.max(1, height);
+        if (w !== this.cssW || h !== this.cssH) { this.heading = null; this.fit = null; this.fitKey = ''; this.rects = overlayRects(w, h); }   // the heading depends on the layout
+        this.cssW = w;
+        this.cssH = h;
         this.dpr = dpr;
         this.applySize();
     }
@@ -150,72 +243,127 @@ class Renderer implements GlHandle {
         const c = this.o.canvas;
         c.width = Math.max(1, Math.round(this.cssW * d));
         c.height = Math.max(1, Math.round(this.cssH * d));
-        if (!this.lost) this.scene.resize(c.width, c.height, this.renderScale);
+        if (!this.lost) {
+            this.scene.resize(c.width, c.height, this.renderScale);
+            this.perf.setDpr(this.dpr, d);
+            this.perf.scale = this.renderScale;
+            this.perf.renderW = this.scene.renderSize.w;
+            this.perf.renderH = this.scene.renderSize.h;
+        }
     }
 
-    private buildState(frame: GlFrame): SceneState {
-        const f = framing(this.cssW, this.cssH);
-        const eo = earthOrientation(frame.spinDate);
+    private buildState(frame: GlFrame, ig: { parts: IntroParts; t: number } | null): SceneState {
+        const w = this.cssW, h = this.cssH;
+        const natural = earthOrientation(frame.date);
+        this.spin = stepSpin(this.spin ?? initialSpin(natural.gastDeg), natural.gastDeg, frame.frozen, frame.dtMs, frame.reduced);
+        const eo = this.spin.shown === natural.gastDeg ? natural : earthOrientation(frame.date, this.spin.shown);
         const sunDir = sunDirection(frame.date);
         const moon = moonState(frame.date);
-        if (this.floatYaw === null) this.floatYaw = floatYawFor(frame.sky.sunLon);
+        const parts = ig?.parts ?? ALL_ON;
+        let moonDir: Vec3 = moon.dir;
+        if (parts.moon < 1) {                                      // ignition: the Moon slides along its ring from the Sun's longitude
+            const moonLon = (Math.atan2(moon.dir[1], moon.dir[0]) * 180) / Math.PI;
+            const turn = ((((frame.sky.sunLon - moonLon + 540) % 360) - 180) * (1 - parts.moon) * Math.PI) / 180;
+            const c = Math.cos(turn), sn = Math.sin(turn);
+            moonDir = [moon.dir[0] * c - moon.dir[1] * sn, moon.dir[0] * sn + moon.dir[1] * c, moon.dir[2]];
+        }
+        const sceneToGal = mat3Transpose(galacticToScene(frame.date));
+        if (this.heading === null) {
+            this.heading = chooseFloatYaw({ sunLonDeg: frame.sky.sunLon, w, h, elevDeg: this.cam.pitchTarget, sceneToGal });
+        }
 
         const swing = sway(frame.tSec, frame.reduced);
         const calm = 1 - dialWeight(this.cam.pitch);              // the Dial is a flat face: it does not breathe
-        const pose = cameraPose({
-            pitchDeg: clamp(this.cam.pitch + swing.pitchDeg * calm, 20, 90),
+        const pitch = clamp(this.cam.pitch + swing.pitchDeg * calm, PITCH_MIN_DEG, PITCH_DIAL_DEG);
+        const poseIn = {
             yawSwayDeg: swing.yawDeg * calm,
             frameBlend: this.cam.blend,
-            floatYawDeg: this.floatYaw,
+            floatYawDeg: this.heading.yawDeg,
             earth: eo.matrix,
             userLonDeg: this.o.params.lon,
-            standOffsetDeg: this.o.params.standSide === 'near' ? 0 : 180,
-        });
-        const mirror = this.o.params.handedness === 'mirror';
-        const eye: Vec3 = [pose.eyeDir[0] * f.distance, pose.eyeDir[1] * f.distance, pose.eyeDir[2] * f.distance];
-        const fwd: Vec3 = [-pose.eyeDir[0], -pose.eyeDir[1], -pose.eyeDir[2]];
-        const right = normalize(cross(fwd, pose.up));
-        const aspect = this.cssW / this.cssH;
-        const proj = perspectiveShifted(f.fovYDeg, aspect, f.near, f.far, f.shiftX, f.shiftY, mirror);
-        const vp = mat4Mul(proj, lookAt(eye, [0, 0, 0], pose.up));
-        const tanHalf = Math.tan((f.fovYDeg * Math.PI) / 360);
+            standOffsetDeg: this.swing.value,
+        };
+        const pose = cameraPose({ ...poseIn, pitchDeg: pitch });
+        // The framing is fitted for the top of the sway, so the Earth never zooms with the breathing, and for the
+        // camera as it really is: in Stand the Earth's own tilt rolls and tips the ring through the day.
+        const fitPose = cameraPose({ ...poseIn, yawSwayDeg: 0, pitchDeg: clamp(this.cam.pitch + SWAY_PITCH_DEG * calm, PITCH_MIN_DEG, PITCH_DIAL_DEG) });
+        const key = [w, h, ...fitPose.eyeDir, ...fitPose.up].map((v, i) => (i < 2 ? v : Math.round(v * 250))).join(',');
+        if (key !== this.fitKey || this.fitWant === null) { this.fitKey = key; this.fitWant = framingFor(w, h, fitPose); }
+        const want = this.fitWant;
+        if (this.fit === null || frame.reduced) this.fit = { ppu: want.ppu, cy: want.cy };
+        else {
+            const ease = 1 - Math.exp(-Math.min(frame.dtMs, 100) / 1000 / 0.15);
+            this.fit.ppu += (want.ppu - this.fit.ppu) * ease;
+            this.fit.cy += (want.cy - this.fit.cy) * ease;
+        }
+        const f = framingAtPose(w, h, fitPose, this.fit.ppu, this.fit.cy);
+        const view = buildView(f, pose, w, h, this.o.params.handedness === 'mirror');
         const R = f.ringRadius;
-        const moonPos: Vec3 = [moon.dir[0] * f.moonRingRadius, moon.dir[1] * f.moonRingRadius, moon.dir[2] * f.moonRingRadius];
+        const sunPos: Vec3 = [sunDir[0] * R, sunDir[1] * R, sunDir[2] * R];
+        const moonPos: Vec3 = [moonDir[0] * f.moonRingRadius, moonDir[1] * f.moonRingRadius, moonDir[2] * f.moonRingRadius];
+        this.camView = { view, moonR: f.moonRingRadius, ppu: f.ppu };
+
+        // The Sun passes in front of the text in some frames (Stand, at the user's noon): its glow gives way.
+        const sun = project(view.vp, sunPos, w, h);
+        this.sunDim = glareDim(distanceToRects(sun.x, sun.y, this.rects), SUN_GLOW * f.ppu);
 
         return {
-            vp, proj,
-            viewRot: [right[0], pose.up[0], fwd[0] * -1, right[1], pose.up[1], fwd[1] * -1, right[2], pose.up[2], fwd[2] * -1],
-            eye, right, up: pose.up, fwd, tan: [tanHalf * aspect, tanHalf], shift: [f.shiftX, f.shiftY], mirror,
-            fovYDeg: f.fovYDeg, dist: f.distance,
-            cssW: this.cssW, cssH: this.cssH, cx: f.cx, cy: f.cy, rz: f.rz,
-            sunDir, sunPos: [sunDir[0] * R, sunDir[1] * R, sunDir[2] * R], earthRot: eo.matrix,
+            ...view,
+            cssW: w, cssH: h, cx: f.cx, cy: f.cy, rz: f.rz,
+            sunDir, sunPos, earthRot: eo.matrix,
             youEF: geoToEarthFixed(this.o.params.lat, this.o.params.lon),
             moonPos, moonRot: moon.matrix, moonRadius: MOON_EARTH_RATIO, earthshine: moon.earthshine,
-            skyRot: eqjToScene(frame.date), sceneToGal: mat3Transpose(galacticToScene(frame.date)),
-            ringRadius: R, sunLon: frame.sky.sunLon, sunSector: sectorAt(frame.sky.sunLon),
+            skyRot: eqjToScene(frame.date), sceneToGal,
+            ringRadius: R, moonRingRadius: f.moonRingRadius, sunLon: frame.sky.sunLon, sunSector: sectorAt(frame.sky.sunLon),
             timeSec: frame.reduced ? 0 : frame.tSec, cloudSpin: frame.reduced ? 0 : frame.tSec * 1.5e-4,
             twinkle: !frame.reduced,
-            fx: { sun: 1, ring: 1, moon: 1, stars: 1, milkyWay: 1, earth: 1, lights: 1, atmosphere: 1 },
+            fx: { sun: this.sunDim * parts.sun, ring: parts.ring, moon: parts.moon, stars: parts.stars, milkyWay: parts.milkyWay, earth: parts.earth, lights: parts.lights, atmosphere: parts.atmosphere },
             texFade: { ...this.texFade },
             grid: this.o.params.grid,
+            ppu: f.ppu,
         };
     }
 
-    // Screen positions of the bodies in CSS px, published on the canvas for tests, captures and the probe.
+    // The ignition: where the first-visit intro is, as progress of each part. null when it is not playing.
+    private introNow(now: number): { parts: IntroParts; t: number } | null {
+        if (this.intro.state === 'wait') return { parts: introParts(0), t: 0 };
+        if (this.intro.state !== 'play') return null;
+        const t = introClock(now - this.intro.start, this.intro.skippedAt);
+        if (t >= INTRO_MS) {
+            this.intro.state = 'done';
+            try { markIgnited(window.localStorage); } catch { /* storage blocked: the intro does not replay anyway */ }
+            return null;
+        }
+        return { parts: introParts(t), t };
+    }
+
+    // Geometry published on the canvas for tests, captures and the overlap check (scripts/capture/overlap.mjs):
+    // body positions in CSS px, the view-projection and ring radii (so a script can project the ring itself),
+    // where every label box is and which ones are drawn, and the Sun glow disc.
     private publishBodies(s: SceneState): void {
         const now = performance.now();
-        if (now - this.bodiesAt < 400) return;
+        if (now - this.bodiesAt < (this.o.params.capture ? 100 : 400)) return;   // captures read it fast; a normal session barely at all
         this.bodiesAt = now;
         const ppu = (d: number) => (this.cssH / 2) / (d * Math.tan((s.fovYDeg * Math.PI) / 360));
         const at = (p: Vec3) => project(s.vp, p, this.cssW, this.cssH);
         const e = at([0, 0, 0]), m = at(s.moonPos), sun = at(s.sunPos);
+        const pinW = mat3Apply(s.earthRot, s.youEF), pin = at(pinW);
+        const pinSeen = pinW[0] * s.eye[0] + pinW[1] * s.eye[1] + pinW[2] * s.eye[2] > 1;   // on the hemisphere facing the camera
         const dm = Math.hypot(s.eye[0] - s.moonPos[0], s.eye[1] - s.moonPos[1], s.eye[2] - s.moonPos[2]);
         const r1 = (x: number) => Math.round(x * 10) / 10;
+        const r5 = (x: number) => Math.round(x * 1e5) / 1e5;
         this.o.canvas.dataset.glBodies = JSON.stringify({
+            w: this.cssW, h: this.cssH,
             earth: { x: r1(e.x), y: r1(e.y), r: r1(ppu(s.dist)) },
             moon: { x: r1(m.x), y: r1(m.y), r: r1(ppu(dm) * s.moonRadius) },
-            sun: { x: r1(sun.x), y: r1(sun.y) },
-            ring: { cx: r1(s.cx), cy: r1(s.cy), rz: r1(s.rz) },
+            pin: { x: r1(pin.x), y: r1(pin.y), v: pinSeen ? 1 : 0 },
+            sun: { x: r1(sun.x), y: r1(sun.y), glow: r1(SUN_GLOW * s.ppu), dim: Math.round(this.sunDim * 100) / 100 },
+            ring: { cx: r1(s.cx), cy: r1(s.cy), rz: r1(s.rz), R: s.ringRadius, moonR: r5(s.moonRingRadius) },
+            vp: Array.from(s.vp, r5),
+            rects: this.rects,
+            pitch: r1(this.cam.pitch), swing: r1(this.swing.value),
+            heading: this.heading && { yaw: this.heading.yawDeg, sunAz: this.heading.sunAzDeg, lit: Math.round(this.heading.lit * 100) / 100, bandLat: r1(this.heading.bandLatDeg) },
+            labels: this.labels.boxes().map(l => ({ n: l.name, x: r1(l.cx), y: r1(l.cy), w: r1(l.w), h: r1(l.h), v: l.visible ? 1 : 0 })),
         });
     }
 
@@ -223,17 +371,30 @@ class Renderer implements GlHandle {
         if (this.lost || this.disposed) return;
         const dt = Math.min(frame.dtMs, 100) / 1000;
         for (const k of MAP_NAMES) if (this.loaded.has(k)) this.texFade[k] = Math.min(1, this.texFade[k] + dt / TEX_FADE_S);
-        const k = 1 - Math.exp(-dt / 0.3);
+        const k = frame.reduced ? 1 : 1 - Math.exp(-dt / 0.18);      // reduced motion: the camera does not glide, it cuts
         this.cam.pitch += (this.cam.pitchTarget - this.cam.pitch) * k;
         this.cam.blend += (this.cam.blendTarget - this.cam.blend) * k;
+        this.swing = stepStandSwing(this.swing, standTargetDeg(this.o.params.standSide, this.cam.pitchTarget), dt * 1000, frame.reduced);
 
-        const s = this.buildState(frame);
+        const ig = this.introNow(performance.now());
+        const t0 = performance.now();
+        const s = this.buildState(frame, ig);
         this.scene.draw(s);
-        this.labels.update(s.vp, this.cssW, this.cssH, constellationAtLongitude(frame.sky.sunLon), s.dist, s.ringRadius, 1);
+        this.labels.update({
+            vp: s.vp, cssW: this.cssW, cssH: this.cssH, sunName: constellationAtLongitude(frame.sky.sunLon),
+            dist: s.dist, ringRadius: s.ringRadius, opacity: 1, rects: this.rects, dtMs: frame.dtMs,
+            ...(ig ? { progress: (i: number, n: number) => labelProgress(ig.t, i, n) } : {}),
+        });
+        this.labels.setTitle(ig ? ig.parts.title : 0);
         this.publishBodies(s);
+        const act = this.perf.frame(frame.dtMs, performance.now() - t0);
+        if (act.scale !== undefined) { this.renderScale = act.scale; this.applySize(); }
+        if (act.fallback) this.o.onFallback('slower than 20 fps for 5 s');
+        this.perf.paint(performance.now());
 
         if (!this.ready && ((this.loaded.size === MAP_NAMES.length && this.starsLoaded) || performance.now() - this.t0 > READY_TIMEOUT_MS)) {
             this.ready = true;
+            this.perf.readyMs = performance.now();
             this.o.canvas.dataset.glReady = '1';
             this.o.onReady();
         }
@@ -242,6 +403,9 @@ class Renderer implements GlHandle {
     dispose(): void {
         this.disposed = true;
         this.unwatch();
+        this.detachInput();
+        window.removeEventListener('keydown', this.onKey);
+        this.unmountPerf?.();
         this.labels.dispose();
         if (!this.lost) this.scene.dispose();
         delete this.o.canvas.dataset.glReady;

@@ -6,7 +6,7 @@
 //      galactic plane as possible), ties going to the Sun on the right-front.
 // In MONTH and YEAR the heading stays the same: the camera is inertial so the Sun and Moon visibly walk
 // along the ring. A Sun-tied heading would pin the Sun to the screen and make the stars turn instead.
-import { DEFAULT_PITCH_DEG, framing } from './skyFraming';
+import { FIT_PITCH_DEG, framing } from './skyFraming';
 import { overlayRects, pointInRects } from './skyOverlayModel';
 import { galacticToScene } from './skyGl';
 import { skyAt } from './sky';
@@ -37,7 +37,7 @@ export interface Heading {
 const wrap = (x: number) => ((x + 540) % 360) - 180;
 
 export function chooseFloatYaw(i: HeadingInput): Heading {
-    const elev = i.elevDeg ?? DEFAULT_PITCH_DEG;
+    const elev = i.elevDeg ?? FIT_PITCH_DEG;
     const e = elev * RAD;
     const f = framing(i.w, i.h, elev);
     const fPx = f.distance * f.ppu;

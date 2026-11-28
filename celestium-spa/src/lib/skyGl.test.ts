@@ -219,3 +219,20 @@ describe('finite far beyond the old equinox table', () => {
             expectRotation(ms.matrix);
         });
 });
+
+describe('earthOrientation with a held spin angle (MONTH and YEAR pin the wheel)', () => {
+    const d = new Date('2027-03-03T05:00:00Z');
+    it('the natural angle gives the same matrix as no override', () => {
+        const natural = earthOrientation(d);
+        expect(earthOrientation(d, natural.gastDeg).matrix).toEqual(natural.matrix);
+    });
+    it('another angle turns the Earth about its own axis and nothing else', () => {
+        const natural = earthOrientation(d);
+        const held = earthOrientation(d, natural.gastDeg + 90);
+        expect(held.gastDeg).toBe(natural.gastDeg);                       // gastDeg stays the true sidereal angle
+        expect(angleDeg(held.axis, natural.axis)).toBeLessThan(1e-9);     // the axis (tilt) does not move
+        const ex: Vec3 = [1, 0, 0];                                       // Earth-fixed x: the meridian of longitude 0
+        const a = mat3Apply(natural.matrix, ex), b = mat3Apply(held.matrix, ex);
+        expect(angleDeg(a, b)).toBeCloseTo(90, 6);
+    });
+});

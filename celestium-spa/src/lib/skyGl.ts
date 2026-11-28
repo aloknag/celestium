@@ -51,10 +51,12 @@ export function galacticToScene(date: Date): Mat3 {
     return mat3Mul(eqjToScene(date), fromAstronomy(Astronomy.Rotation_GAL_EQJ()));
 }
 
-export function earthOrientation(date: Date): EarthOrientation {
+// spinDeg overrides the angle the Earth is drawn at (the axis and its tilt stay those of `date`): MONTH and
+// YEAR hold the wheel pinned, so the Earth must not spin hundreds of turns a second. gastDeg stays the true angle.
+export function earthOrientation(date: Date, spinDeg?: number): EarthOrientation {
     const gastDeg = Astronomy.SiderealTime(date) * 15;
     const eqdToScene = fromAstronomy(Astronomy.Rotation_EQD_ECT(date));
-    const matrix = mat3Mul(eqdToScene, rotZ(gastDeg * RAD));
+    const matrix = mat3Mul(eqdToScene, rotZ((spinDeg ?? gastDeg) * RAD));
     return {
         gastDeg,
         obliquityDeg: Astronomy.e_tilt(Astronomy.MakeTime(date)).tobl,

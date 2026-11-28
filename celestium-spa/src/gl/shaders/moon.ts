@@ -41,10 +41,10 @@ void main() {
     vec3 col = albedo * SUN_COL * lunar;
 
     vec3 toEarth = normalize(-uCenter);
-    col += albedo * vec3(0.55, 0.72, 1.0) * uEarthshine * 0.060 * max(dot(n, toEarth), 0.0);
+    col += albedo * vec3(0.60, 0.74, 1.0) * uEarthshine * 0.17 * max(dot(n, toEarth), 0.0);   // faint, readable blue-grey on the dark side
 
     float cov = clamp((1.0 - h) * uRadius / uPix + 0.5, 0.0, 1.0);
-    outColor = vec4(col * cov * uFx.x, cov);
+    outColor = vec4(col * cov * uFx.x, cov * uFx.x);
     vec4 clip = uVP * vec4(uCenter + n * uRadius, 1.0);
     gl_FragDepth = cov > 0.5 ? clip.z / clip.w * 0.5 + 0.5 : 1.0;
 }

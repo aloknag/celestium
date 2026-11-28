@@ -7,6 +7,7 @@
 // projection flip applied by the renderer (see mat4.perspectiveShifted), not a different camera.
 import { lookAt, mat4Mul, perspectiveShifted } from './mat4';
 import type { Mat4 } from './mat4';
+import { SWAY_PITCH_DEG } from './skyFraming';
 import type { Framing } from './skyFraming';
 import { cross, dot, normalize, mat3Apply } from './vec';
 import type { Mat3, Vec3 } from './vec';
@@ -68,11 +69,11 @@ export function cameraPose(i: CameraInput): CameraPose {
     return { eyeDir, up: normalize(Math.hypot(...flat) > 1e-9 ? flat : [0, 0, 1]) };
 }
 
-// Idle breathing: ±3° of pitch at 0.05 Hz and a gentler yaw drift. Reduced motion holds still.
+// Idle breathing: ±SWAY_PITCH_DEG of pitch at 0.05 Hz and a gentler yaw drift. Reduced motion holds still.
 export function sway(tSec: number, reduced: boolean): { pitchDeg: number; yawDeg: number } {
     if (reduced) return { pitchDeg: 0, yawDeg: 0 };
     return {
-        pitchDeg: 3 * Math.sin(2 * Math.PI * 0.05 * tSec),
+        pitchDeg: SWAY_PITCH_DEG * Math.sin(2 * Math.PI * 0.05 * tSec),
         yawDeg: 1.5 * Math.sin(2 * Math.PI * 0.031 * tSec + 1.3),
     };
 }

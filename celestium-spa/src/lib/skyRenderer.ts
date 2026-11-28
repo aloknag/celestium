@@ -5,7 +5,7 @@ import type { SkyState } from './sky';
 
 export interface GlFrame {
     date: Date;            // model time (live clock plus any scrub offset)
-    spinDate: Date;        // time that sets the Earth's spin; held still in MONTH and YEAR, like the 2D wheel
+    frozen: boolean;       // MONTH / YEAR: the Earth's spin is held, like the 2D wheel, while the Sun and Moon walk the ring
     sky: SkyState;
     tSec: number;          // real seconds since the page started: drives twinkle and sway
     dtMs: number;          // real milliseconds since the previous frame

@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import { SkyOverlay } from '../components/Sky/SkyOverlay';
+import { SkyFrames } from '../components/Sky/SkyFrames';
 import { SkyScene } from '../components/Sky/SkyScene';
+import type { GlHandle } from '../gl';
 import type { SkySnapshot } from '../lib/sky';
 import type { SkyMode } from '../lib/skyClock';
 
@@ -10,6 +12,7 @@ export function Landing(): ReactElement {
   const [mode, setMode] = useState<SkyMode>('now');
   const [snapshot, setSnapshot] = useState<SkySnapshot | null>(null);
   const reduced = useReducedMotion() ?? false;
+  const glControl = useRef<GlHandle | null>(null);   // only ever set with ?gl=1, once the GPU renderer is up
 
   // The rhythm controls are hidden on phones and short windows: never leave the sky
   // simulated or paused once there is no way back to NOW.
@@ -33,8 +36,9 @@ export function Landing(): ReactElement {
 
   return (
     <div className="fixed inset-0 overflow-hidden bg-night-bg font-sky-serif text-night-text">
-      <SkyScene mode={mode} reduced={reduced} onSnapshot={setSnapshot} />
+      <SkyScene mode={mode} reduced={reduced} onSnapshot={setSnapshot} glControl={glControl} />
       <SkyOverlay snapshot={snapshot} mode={mode} onModeChange={setMode} />
+      <SkyFrames frame={snapshot?.glFrame} onFrame={f => glControl.current?.setFrame(f)} />
     </div>
   );
 }

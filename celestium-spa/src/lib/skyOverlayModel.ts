@@ -27,7 +27,7 @@ export function overlayRects(w: number, h: number): Rect[] {
             { x0: w / 2 - 100, y0: sentenceTop - 8 - CHIP_H, x1: w / 2 + 100, y1: sentenceTop - 8 },         // frame chips
         ];
     }
-    const readout: Rect = { x0: 24, y0: 20, x1: 296, y1: 156 };
+    const readout: Rect = { x0: 24, y0: 20, x1: 296, y1: 168 };
     const menu: Rect = { x0: w - 24 - 98, y0: 18, x1: w - 24, y1: 62 };
     if (cls === 'short') {
         return [readout, menu, { x0: 28, y0: h - 8 - CHIP_H, x1: 224, y1: h - 8 }];

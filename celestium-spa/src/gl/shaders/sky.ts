@@ -65,8 +65,9 @@ void main() {
     float flux = pow(10.0, -0.4 * (mag - 1.0));
     float h = hash(float(gl_VertexID));
     float tw = 1.0 + 0.16 * sin(uTime * (1.4 + 2.6 * h) + 6.2832 * hash(h * 7.0));
-    gl_PointSize = clamp(1.2 + 1.3 * log2(1.0 + 5.0 * flux), 1.2, 4.6) * uPx;
-    vColor = starColor(bv) * clamp(0.16 + 0.95 * sqrt(flux), 0.0, 1.0) * tw * uGain;
+    float faint = smoothstep(6.4, 9.5, mag);                          // decorative stars (magnitude 7 and up): tiny and dim
+    gl_PointSize = clamp(1.2 + 1.3 * log2(1.0 + 5.0 * flux), 1.2, 4.6) * uPx * mix(1.0, 0.85, faint);
+    vColor = starColor(bv) * clamp(0.16 + 0.95 * sqrt(flux), 0.0, 1.0) * mix(1.0, 0.42, faint) * tw * uGain;
 }
 `;
 

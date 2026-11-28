@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { SWAY_PITCH_DEG } from './skyFraming';
 import { cameraPose, dialWeight, standSwingStart, standTargetDeg, stepStandSwing, sway } from './skyCamera';
 import type { StandSwing } from './skyCamera';
 import type { CameraInput } from './skyCamera';
@@ -137,8 +138,8 @@ describe('cameraPose: blending', () => {
 });
 
 describe('sway', () => {
-    it('stays within ±3° and repeats every 20 s', () => {
-        for (let t = 0; t < 120; t += 0.37) { const s = sway(t, false); expect(Math.abs(s.pitchDeg)).toBeLessThanOrEqual(3); expect(Math.abs(s.yawDeg)).toBeLessThanOrEqual(3); }
+    it('stays within the fitted amplitude and repeats every 20 s', () => {
+        for (let t = 0; t < 120; t += 0.37) { const s = sway(t, false); expect(Math.abs(s.pitchDeg)).toBeLessThanOrEqual(SWAY_PITCH_DEG); expect(Math.abs(s.yawDeg)).toBeLessThanOrEqual(3); }
         expect(sway(7, false).pitchDeg).toBeCloseTo(sway(27, false).pitchDeg, 9);
     });
     it('is exactly zero under reduced motion', () => expect(sway(5, true)).toEqual({ pitchDeg: 0, yawDeg: 0 }));

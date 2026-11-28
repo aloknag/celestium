@@ -11,11 +11,13 @@ import { buildStarfield, starCount } from '../../lib/starfield';
 import type { Starfield } from '../../lib/starfield';
 import { parseGlParams } from '../../lib/glParams';
 import type { GlHandle } from '../../gl';
+import type { MutableRefObject } from 'react';
 
 interface SkySceneProps {
     mode: SkyMode;
     reduced: boolean;
     onSnapshot: (s: SkySnapshot) => void;
+    glControl?: MutableRefObject<GlHandle | null>;   // the frame chips talk to the GPU landing through this
 }
 
 const SEED = 1;
@@ -30,7 +32,7 @@ const smooth = (t: number) => t * t * (3 - 2 * t);
 
 // Owns the canvas, its sizing, the model clock and the single rAF loop. The loop
 // never touches React state: the overlay gets a throttled snapshot instead.
-export function SkyScene({ mode, reduced, onSnapshot }: SkySceneProps): ReactElement {
+export function SkyScene({ mode, reduced, onSnapshot, glControl }: SkySceneProps): ReactElement {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const glCanvasRef = useRef<HTMLCanvasElement>(null);
     const glParams = useMemo(() => parseGlParams(window.location.search), []);
@@ -63,6 +65,7 @@ export function SkyScene({ mode, reduced, onSnapshot }: SkySceneProps): ReactEle
             if (glCanvas) glCanvas.style.display = 'none';
             gl?.dispose();
             gl = null;
+            if (glControl) glControl.current = null;
             console.info(`Sky: GPU renderer off (${reason}), using Canvas 2D`);
         };
         const startGl = async () => {
@@ -80,6 +83,7 @@ export function SkyScene({ mode, reduced, onSnapshot }: SkySceneProps): ReactEle
                 if (!handle) return;
                 if (disposed || glState === 'failed') { handle.dispose(); return; }
                 gl = handle;
+                if (glControl) glControl.current = handle;
                 gl.resize(w, h, window.devicePixelRatio || 1);
             } catch (e) {
                 console.warn('Sky: GPU renderer failed to load', e);
@@ -127,7 +131,8 @@ export function SkyScene({ mode, reduced, onSnapshot }: SkySceneProps): ReactEle
             last = ts;
             const m = modeRef.current;
             modelMs = stepModelTime(modelMs, dtMs, m, fixedMs ?? Date.now());
-            const date = new Date(modelMs);
+            const scrubMs = gl?.step(dtMs) ?? 0;                 // the user's turn of time, on top of the one clock
+            const date = new Date(modelMs + scrubMs);
             const sky = skyAt(date);
             const liveDay = dayFraction(date);
             const liveMeridian = meridianLongitude(sky.sunLon, liveDay);
@@ -165,14 +170,16 @@ export function SkyScene({ mode, reduced, onSnapshot }: SkySceneProps): ReactEle
                 if (glState === 'dip' && dip >= 1) {
                     glState = 'on';
                     if (glCanvas) glCanvas.style.opacity = '1';
+                    gl?.reveal();
                 }
             }
-            gl?.draw({ date, spinDate: date, sky, tSec: ts / 1000, dtMs, reduced: reducedRef.current });
+            gl?.draw({ date, frozen, sky, tSec: ts / 1000, dtMs, reduced: reducedRef.current });
             if (glState === 'loading' && !glStarted) { glStarted = true; setTimeout(startGl, 0); } // after the first paint
 
             if (ts - lastSnap >= SNAPSHOT_MS) {
                 lastSnap = ts;
-                snapRef.current({ date, dayFrac, sky, meridianLon, frozen, ...(fixedMs === null ? {} : { simulated: true }) });
+                const simulated = (fixedMs !== null && !glParams.capture) || (gl?.isScrubbed() ?? false);
+                snapRef.current({ date, dayFrac, sky, meridianLon, frozen, ...(simulated ? { simulated: true } : {}), ...(gl && glState === 'on' ? { glFrame: gl.frame() } : {}) });
             }
             raf = requestAnimationFrame(frame);
         };
@@ -184,8 +191,9 @@ export function SkyScene({ mode, reduced, onSnapshot }: SkySceneProps): ReactEle
             ro.disconnect();
             gl?.dispose();
             gl = null;
+            if (glControl) glControl.current = null;
         };
-    }, [fullField, glParams]);
+    }, [fullField, glParams, glControl]);
 
     return (
         <>

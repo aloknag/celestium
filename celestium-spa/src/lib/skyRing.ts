@@ -11,7 +11,7 @@ export const RingKind = { Ring: 0, Minor: 1, Decade: 2, Sector: 3, Moon: 4 } as 
 
 const COLOR: Vec3 = [0.745, 0.804, 1.0];                              // rgb(190,205,255), the 2D ring's colour
 const ALPHA = { ring: 0.16, minor: 0.07, decade: 0.18, sector: 0.36, moon: 0.09 };
-const TICK = { minor: 0.03, decade: 0.06, sector: 0.12 };              // length as a fraction of the ring radius
+const TICK = { minor: 0.024, decade: 0.045, sector: 0.09 };              // length as a fraction of the ring radius
 
 const at = (r: number, deg: number): Vec3 => [r * Math.cos(deg * RAD), r * Math.sin(deg * RAD), 0];
 

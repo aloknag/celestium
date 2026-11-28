@@ -84,13 +84,15 @@ void main() {
     float flicker = 1.0 + 0.07 * sin(uTime * 1.3 + dot(nEF, vec3(41.0, 23.0, 37.0)));
     surf += vec3(1.0, 0.70, 0.38) * lamp * 1.15 * night * flicker * (1.0 - 0.7 * cloud) * uFx.y;
 
-    // Twilight band: the Sun's light bending around the limb of the day.
-    float tw = exp(-pow(ndl / 0.085, 2.0));
-    surf += TWILIGHT * tw * 0.04 * (0.5 + 0.5 * ocean);
+    // Twilight: a narrow band on the lit side of the terminator where the Sun is low. The surface is reddened
+    // (not tinted), so the band stays dark and saturated and fades quickly.
+    float tw = exp(-pow((ndl - 0.012) / 0.038, 2.0));
+    surf = mix(surf, surf * vec3(1.75, 0.62, 0.30), tw * 0.8 * smoothstep(-0.03, 0.016, ndl));
+    surf += TWILIGHT * tw * 0.020 * smoothstep(-0.02, 0.04, ndl);
 
     // Clouds on top, lit like the surface.
     float wrapC = clamp((dot(nC, uSun) + 0.08) / 1.08, 0.0, 1.0);
-    vec3 cloudCol = vec3(0.97, 0.985, 1.0) * SUN_COL * wrapC * 0.72 + vec3(0.006, 0.008, 0.014) + TWILIGHT * tw * 0.07;
+    vec3 cloudCol = vec3(0.97, 0.985, 1.0) * SUN_COL * wrapC * 0.72 * mix(vec3(1.0), vec3(1.55, 0.55, 0.26), tw * 0.8) + vec3(0.006, 0.008, 0.014);
     surf = mix(surf, cloudCol, cloud * 0.66);
 
     // The pin: a small bright dot with a halo, readable on both sides of the terminator.
@@ -125,7 +127,7 @@ void main() {
     vec3 glow = mix(SKY_BLUE, TWILIGHT, twm * 0.75) * limb * lit * phase * 0.80 * uFx.z;
 
     float cov = clamp((1.0 - h) / uPix + 0.5, 0.0, 1.0);
-    outColor = vec4(surf * cov * uFx.x + glow, cov);      // premultiplied: the planet is opaque, the glow is additive
+    outColor = vec4(surf * cov * uFx.x + glow, cov * uFx.x);   // premultiplied: the planet is opaque once ignited (a fade is a fade, not a black disc), the glow is additive
 
     vec4 clip = uVP * vec4(P, 1.0);
     gl_FragDepth = cov > 0.5 ? clip.z / clip.w * 0.5 + 0.5 : 1.0;
