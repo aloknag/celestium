@@ -132,12 +132,12 @@ npm ci          # install (package-lock.json is committed)
 npm run dev      # Vite dev server (may pick 5174+ if 5173 busy — use printed URL)
 npm run build    # tsc -b (typecheck) THEN vite build
 npm run lint      # eslint . over **/*.{ts,tsx}
-npm run test      # Vitest: pure functions in src/lib/*.test.ts
+npm run test      # Vitest: pure functions in src/lib/*.test.ts, plus src/gl/credits.test.ts
 npm run preview   # serve the production build
 ```
 
-Vitest covers only the pure functions in `src/lib/` (sky math, model clock,
-starfield, formatting). UI verification is done with Playwright MCP smoke tests
+Vitest covers the pure functions in `src/lib/` (sky math, model clock,
+starfield, formatting) and `src/gl/credits.test.ts` (every shipped asset has a credit). UI verification is done with Playwright MCP smoke tests
 against a running dev server (see checklist below).
 
 ## Working conventions (from .github/copilot-instructions.md)
