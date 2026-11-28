@@ -41,7 +41,7 @@ void main() {
     vec3 col = albedo * SUN_COL * lunar;
 
     vec3 toEarth = normalize(-uCenter);
-    col += albedo * vec3(0.60, 0.74, 1.0) * uEarthshine * 0.17 * max(dot(n, toEarth), 0.0);   // faint, readable blue-grey on the dark side
+    col += (albedo + 0.025) * vec3(0.60, 0.74, 1.0) * uEarthshine * 0.50 * max(dot(n, toEarth), 0.0);   // faint, readable blue-grey on the dark side (the tone curve crushes darks, so it is set by eye)
 
     float cov = clamp((1.0 - h) * uRadius / uPix + 0.5, 0.0, 1.0);
     outColor = vec4(col * cov * uFx.x, cov * uFx.x);

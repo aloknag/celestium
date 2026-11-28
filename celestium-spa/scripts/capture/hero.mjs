@@ -16,7 +16,7 @@ mkdirSync(OUT, { recursive: true });
 
 const T = '2026-11-27T16:30:00Z';          // Europe on the terminator, Sun in Scorpius, waning gibbous Moon
 const T_NOON = '2026-11-27T11:30:00Z';     // the user's local noon: the Sun is "overhead" in the sentence
-const T_MOON = '2026-12-11T17:00:00Z';     // two days after new Moon: a thin crescent, strong earthshine
+const T_MOON = '2026-12-11T23:00:00Z';     // two days after new Moon, the user's midnight: the Stand camera is on the night side and sees the Moon's Earth-facing face, lit by earthshine only
 const SEASONS = [['mar20', '2027-03-20T12:00:00Z'], ['jun21', '2027-06-21T12:00:00Z'], ['sep22', '2027-09-22T12:00:00Z'], ['dec21', '2027-12-21T12:00:00Z']];
 
 const browser = await chromium.launch({ channel: 'msedge', headless: true });
@@ -60,7 +60,7 @@ if (!ONLY || ONLY === 'seasons') {
 if (!ONLY || ONLY === 'crops') {
     const crops = [
         ['crop-earth-terminator', `t=${T}`, (b) => ({ cx: b.earth.x, cy: b.earth.y, half: b.earth.r * 1.3 })],
-        ['crop-moon-earthshine', `t=${T_MOON}`, (b) => ({ cx: b.moon.x, cy: b.moon.y, half: Math.max(46, b.moon.r * 3.2) })],
+        ['crop-moon-earthshine', `frame=stand&t=${T_MOON}`, (b) => ({ cx: b.moon.x, cy: b.moon.y, half: Math.max(46, b.moon.r * 3.2) })],
         ['crop-sun-on-ring', `t=${T}`, (b) => ({ cx: b.sun.x, cy: b.sun.y, half: 110 })],
     ];
     for (const [name, query, rect] of crops) {
