@@ -28,7 +28,7 @@ Blockers and review items:
 - [ ] **Ignition starts when the Earth and stars are in**, not on a timer (about 4 s today).
 - [ ] **Dynamic resolution tells CPU from GPU.** It lowers pixels on frame time alone, which is wrong when JavaScript is the bottleneck.
 - [ ] **Main-thread diet,** measured before and after with the fps probe under 4x CPU throttle.
-- [ ] **Keyboard and hold** (brief section 8): left and right turn time, N snaps back to now, Space holds the moment, M opens the Menu; every control focusable and named.
+- [ ] **Keyboard and pause** (brief section 8): left and right turn time, N snaps back to now, Space pauses on the current moment, M opens the Menu; every control focusable and named.
 - [ ] **Phone title card** centred and balanced from 320 px up.
 - [ ] **PWA reload fix,** in its own commit so it can also ship to `main`: returning visitors see the old app for one visit after every deploy.
 - [ ] **`CLAUDE.md`** describes the GPU landing (files, flag, guardrails, layout contract).
