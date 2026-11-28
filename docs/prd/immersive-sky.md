@@ -201,6 +201,8 @@ Off by default; a visible **Sound** toggle (browsers block autoplay, and the sit
 
 First-person AR planetarium; accounts; astrology or horoscopes; photoreal to the point of noise; a heliocentric 3D toggle (living-sky Q2) in this effort; native apps and widgets (they need a native wrapper); ads; game mechanics.
 
+*Amended 2026-11-28 at the owner's request (see [`roadmap.md`](../roadmap.md)): the heliocentric view moves from non-goal to Wave D, a Sun-centred view one gesture from the Earth-centred one. The first-person AR planetarium stays a non-goal: Wave C's My Sky is the ecliptic seen from where you stand (horizon, compass, the Sun, Moon, planets and the 13 constellations at their real altitude and azimuth), with no gyro AR and no deep-sky catalogue.*
+
 ## 18. Decisions to confirm (recommendation first)
 
 | # | Decision | Recommendation |

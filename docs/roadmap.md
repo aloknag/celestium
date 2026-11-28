@@ -1,0 +1,113 @@
+# Celestium roadmap: the immersive sky
+
+Last updated 2026-11-28. This page is the index of what comes next and what has been decided. The intent brief ([`prd/immersive-sky.md`](prd/immersive-sky.md)) says why; each wave's own plan says how. Change this file in the same commit that changes scope or closes a wave.
+
+## Where we are
+
+- **M0 is built and has been tried.** The GPU landing lives behind `?gl=1` on draft PR [#11](https://github.com/aloknag/celestium/pull/11) (`feat/immersive-webgl`): Float, Stand and Dial views; drag the Earth to turn time (it eases back to now when released); an ignition intro; quality tiers with dynamic resolution; a watchdog and a fallback chain to the Canvas 2D landing. Without the flag nothing changes. Evidence: [`perf/m0-results.md`](perf/m0-results.md).
+- **First reaction (owner, desktop and phone, 2026-11-28): impressed.** Loved the three views and time travel with the snap-back to now; liked the mirrored Earth (`?gl=1&hand=mirror`) too.
+- **Not mergeable yet:** the real-phone frame-rate gate is unmeasured, the in-app credits are owed, and the review items in Wave A are open.
+- The default route flips to the GPU landing only on an explicit owner decision (see Decisions).
+
+## Waves
+
+| Wave | Goal | Size | Lands as | State |
+| :-- | :-- | :-- | :-- | :-- |
+| **A** | Make M0 shippable: the review blockers plus three quick wins | S-M | more commits on PR #11 | next |
+| **B** | Planets on the ring: Mercury, Venus, Mars, Jupiter, Saturn | M | PR stacked on A | planned |
+| **C** | My Sky: the ecliptic from where you stand | L | PR stacked on B | planned |
+| **D** | System: a Sun-centred view, one gesture from the Earth-centred one | L | PR stacked on C | planned |
+
+**Why this order.** A comes first because every later wave inherits its performance, credit and input fixes. The planets come next because they are the cheapest new thing people can *see*, and they force the ephemeris layer (pure, tested `lib/` functions: ecliptic longitude, distance, altitude and azimuth, heliocentric position) that My Sky and System are both projections of: build it once, in B. My Sky and System are the big bets, so they go on a stable base, one at a time, each behind the flag. If frame rate or bundle size ever blocks a wave, the budgets win, not the wave.
+
+## Wave A: make M0 shippable
+
+Blockers and review items:
+
+- [ ] **Credits in the app.** A Credits section in the Menu, shown with the GPU landing: ESO / S. Brunier (Milky Way panorama, CC BY 4.0, mandatory), NASA (Earth and Moon imagery), NASA HEASARC (Bright Star Catalog), and a note that the clouds are procedural. Wording from [`ASSETS.md`](ASSETS.md); the initial route stays within budget.
+- [ ] **Ignition starts when the Earth and stars are in**, not on a timer (about 4 s today).
+- [ ] **Dynamic resolution tells CPU from GPU.** It lowers pixels on frame time alone, which is wrong when JavaScript is the bottleneck.
+- [ ] **Main-thread diet,** measured before and after with the fps probe under 4x CPU throttle.
+- [ ] **Keyboard and hold** (brief section 8): left and right turn time, N snaps back to now, Space holds the moment, M opens the Menu; every control focusable and named.
+- [ ] **Phone title card** centred and balanced from 320 px up.
+- [ ] **PWA reload fix,** in its own commit so it can also ship to `main`: returning visitors see the old app for one visit after every deploy.
+- [ ] **`CLAUDE.md`** describes the GPU landing (files, flag, guardrails, layout contract).
+
+Quick wins from the owner's try-out:
+
+- [ ] **Auto-tour.** When nobody is touching it, the view moves Float, Stand, Dial and loops; any input stops it; a Menu switch; off under reduced motion.
+- [ ] **Mirror becomes a Menu setting** (Earth: Physical or Mirrored). `?hand=mirror` still sets the starting value.
+- [ ] **Moon phase glyph** on the Moon label, drawn as seen from the Earth, so the label and the sentence agree whatever the camera angle.
+
+Done when lint, tests and build pass, the proof scripts below pass (or move only where the report explains it), the budgets hold, and the default route is unchanged.
+
+## Wave B: planets
+
+Mercury, Venus, Mars, Jupiter and Saturn on the ring at their true ecliptic longitude (the same convention as the Sun and Moon), labelled in the existing style, with size and glow from apparent magnitude. For each: its constellation, distance (AU and light-minutes), angle from the Sun (morning or evening sky) and a retrograde cue. A "Wanderers" list in the readout answers "where are they relative to Earth?". Positions from `astronomy-engine`; the maths is pure and unit-tested in `lib/`. The owner named Mars, Venus and Jupiter; the other two cost nothing extra.
+
+Not in B: orbit diagrams (Wave D), moons, parallax, Uranus and Neptune.
+
+## Wave C: My Sky
+
+A new view: you stand at your pin with the horizon and a compass around you, the ecliptic arcing overhead with the 13 constellation sectors, and the Sun, Moon and planets at their real altitude and azimuth now. Drag to look around; the time scrub still works, so you can watch the Sun set and the Moon rise. Location is the default pin with no prompt; precise location only on an explicit tap (D4).
+
+Not in C: a first-person AR planetarium (gyro, point-the-phone), a deep-sky catalogue, satellites.
+
+## Wave D: System
+
+A new view: the camera pulls back from the Earth to above the ecliptic with the Sun at the centre: the Earth's orbit, the Earth with the Moon, the other planets on their orbits (heliocentric positions from `astronomy-engine`), and the zodiac ring as the far backdrop. Radii are compressed and labelled as not to scale. The time scrub drives it, and YEAR is its natural rate. The Earth-centred view stays home: the clock asks "where are we?" from the Earth, and System is where you go to see why.
+
+Not in D: an accurate-scale solar system, asteroids, comets, Uranus and Neptune.
+
+## Later (unscheduled)
+
+From the brief (section 15): touch-time polish, trails and tails, coordinate-line hotspots, the Motion ledger, a return-visit summary, sound and **Ambient mode** (a fullscreen clock you leave on) [M2]; Companions, Moments and deep links [M3]; the shared sky, timed for the total solar eclipse of 2 August 2027 [M4]; cosmic zoom, live clouds, the ISS [M5]. New ideas: point-the-phone-at-the-sky as an extension of My Sky, if the first-person non-goal is ever lifted; eclipse and event markers (the HUD already finds them with `useCosmicEvent`).
+
+## Decisions
+
+**Made**
+
+- Raw WebGL2 in a lazy chunk, no library; Canvas 2D stays the first paint, the loading state and the permanent fallback.
+- Fidelity (D2): cinematic restraint, photographic bodies with a hairline instrument skin.
+- Location (D4): the default pin (Paris), no prompt unless asked. Time-warp on phones (D6): direct manipulation. Licences (D7): NASA and ESO (CC BY 4.0), no CC BY-SA (Gaia). All built; the in-app credits are owed (Wave A).
+- 2026-11-28, owner request: planets, My Sky and a Sun-centred view are wanted. The brief's non-goals are amended to match (section 17); a first-person AR planetarium stays a non-goal.
+- Mirrored Earth becomes a setting. The default stays physical until the owner says otherwise.
+
+**Open (owner)**
+
+- Default orientation: physical or mirrored (both liked).
+- Default view (D1): Float or Stand. The five-person script is in [`perf/m0-phone-test.md`](perf/m0-phone-test.md); the owner's own pick counts too.
+- What the Solar Arc means on the landing (D3).
+- Analytics (D8).
+- Real-phone frame rate: open the preview with `&perf=1` on a phone and note the model and the fps ("copy JSON"). The gate is at least 45 fps median at Standard.
+- When `?gl=1` becomes the default. Proposed conditions: the phone gate passes, the credits are in, the PWA reload fix is out, Wave A is done.
+
+## Owner ideas, 2026-11-28
+
+| Idea | Verdict | Where |
+| :-- | :-- | :-- |
+| Cycle through the three views when idle, and loop | Yes, small | Wave A |
+| Planets (Mars, Venus, Jupiter): where are they relative to Earth | Yes, next | Wave B |
+| A click from Earth-centred to Sun-centred | Yes, as its own view, after the planets | Wave D |
+| "My Sky": what you would see looking up right now | Yes, scoped as the ecliptic from where you stand | Wave C |
+| Mirrored Earth is cool too | Keep both, as a Menu setting | Wave A |
+
+## Proof and budgets
+
+From `celestium-spa/`, against production builds served with `vite preview` (not the dev server: React's dev runtime distorts frame times). Port 5199 serves this branch and 5198 a build of `main`, for the default-route comparison; the header of each script says what it needs.
+
+| Check | Command |
+| :-- | :-- |
+| Lint, tests, types and build | `npm run lint`, `npm run test`, `npm run build` |
+| Default route equals `main` | `node scripts/capture/regression.mjs` (compare counts and DOM; sub-pixel star noise is expected) |
+| No WebGL2, context lost twice | `node scripts/capture/fallback.mjs` |
+| Pointer, keyboard, chips, reduced motion | `node scripts/capture/interact.mjs` |
+| Overlaps and edge margins in every frame and viewport | `node scripts/capture/overlap.mjs` |
+| Frame-rate regression meter (not a phone) | `node scripts/perf/fps-probe.mjs --throttle 1,4 --secs 8` |
+| A real phone | [`perf/m0-phone-test.md`](perf/m0-phone-test.md) |
+
+Budgets (brief section 14): the initial route at most +5 kB gzip over `main` (M0: +3.5); the first view at most 2.5 MB (M0: about 1.2); at least 45 fps median at Standard on a mid-range phone; no new runtime dependency; no third-party requests; reduced motion honoured; nothing changes without `?gl=1` until the owner flips the default. Every shipped asset needs a row in [`ASSETS.md`](ASSETS.md) and, where the licence asks, an in-app credit.
+
+## Pull requests
+
+One PR per wave, stacked: Wave A adds commits to PR #11; B, C and D each branch from the previous head and target the previous branch. Merge a parent with a merge commit (squash or rebase rewrites it and the child then conflicts), then retarget the child to `main`. Screenshots for a PR live on a parentless `pr-*-screenshots` branch, never in the feature branch.
