@@ -58,10 +58,10 @@ function circleOffsets(elevRad: number, ppu: number, fPx: number, r: number, n: 
     return out;
 }
 
-// A camera as the framing needs it: where it looks from (unit vector from the Earth) and its up. Float is
-// heading-locked, so the ring is a plain ellipse; Stand and the Dial are Earth-fixed and the ring arrives
-// rolled and tilted by the Earth's axial tilt, so the framing works from the camera itself.
-export interface FramingPose { eyeDir: Vec3; up: Vec3 }
+// The Float camera as the framing needs it: where it looks from (unit vector from the Earth) and its up. The
+// framing is always the Float one, whatever the pose, so the Earth keeps one size (see skyMask.ts for what
+// happens where an Earth-fixed camera tips the ring into the text or off the screen).
+interface FramingPose { eyeDir: Vec3; up: Vec3 }
 
 const floatPose = (elevDeg: number): FramingPose => {
     const e = Math.min(90, Math.max(8, elevDeg)) * RAD;
@@ -81,12 +81,6 @@ function ringOffsetsFor(pose: FramingPose, ppu: number, fPx: number, r: number, 
         out.push([(fPx * (px * right[0] + py * right[1])) / depth, (-fPx * (px * up[0] + py * up[1])) / depth]);
     }
     return out;
-}
-
-// Absolute screen points (CSS px) of a circle of radius r (Earth radii) in the ecliptic plane, for any camera.
-export function projectCircleFor(f: Framing, pose: FramingPose, r: number, n = 180): Pt[] {
-    const fPx = f.distance * f.ppu;
-    return ringOffsetsFor(pose, f.ppu, fPx, r, n).map(([x, y]) => [f.cx + x, f.cy + y]);
 }
 
 // Absolute screen points (CSS px) of a circle of radius r (Earth radii) in the ecliptic plane.
@@ -162,7 +156,7 @@ function fit(w: number, h: number, pose: FramingPose): { ppu: number; cy: number
 }
 
 // The full framing for a given Earth size and position (what fit() found, or an interpolation of it).
-export function framingAtPose(w: number, h: number, pose: FramingPose, ppu: number, cy: number): Framing {
+function framingAtPose(w: number, h: number, pose: FramingPose, ppu: number, cy: number): Framing {
     const cls = overlayClass(w, h);
     const R = RING_RATIO[cls];
     const fPx = (h / 2) / Math.tan((FOV_Y_DEG * RAD) / 2);
@@ -187,14 +181,9 @@ export function framingAt(w: number, h: number, elevDeg: number, ppu: number, cy
     return framingAtPose(w, h, floatPose(elevDeg), ppu, cy);
 }
 
-// The framing for any camera pose: Float, Stand, the Dial or anything in between.
-export function framingFor(w: number, h: number, pose: FramingPose): Framing {
-    const { ppu, cy } = fit(w, h, pose);
-    return framingAtPose(w, h, pose, ppu, cy);
-}
-
 export function framing(w: number, h: number, elevDeg: number = FIT_PITCH_DEG): Framing {
-    return framingFor(w, h, floatPose(elevDeg));
+    const { ppu, cy } = fit(w, h, floatPose(elevDeg));
+    return framingAtPose(w, h, floatPose(elevDeg), ppu, cy);
 }
 
 // Per-frame framing: the search runs once per whole degree (and is remembered), and a tilt in between is a

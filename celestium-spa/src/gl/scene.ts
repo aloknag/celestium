@@ -3,7 +3,10 @@
 //
 // Pass order: sky (Milky Way) -> stars -> Earth -> Moon -> hairlines -> Sun, all into one HDR target at
 // the render scale; then an optional quarter-resolution bloom and ONE composite pass to the canvas.
-import { buildRing } from '../lib/skyRing';
+import { project } from '../lib/mat4';
+import { maskAlpha } from '../lib/skyMask';
+import type { Rect } from '../lib/skyOverlayModel';
+import { RING_FLOATS, buildRing } from '../lib/skyRing';
 import type { Mat3, Vec3 } from '../lib/vec';
 import type { Mat4 } from '../lib/mat4';
 import type { TierSpec } from '../lib/skyQuality';
@@ -42,6 +45,7 @@ export interface SceneState {
     fx: Fx;
     texFade: Record<MapName, number>;
     grid: boolean;
+    rects: Rect[];                                            // overlay text and controls: the ring hairline fades near them
     ppu: number;                                              // Earth radius in CSS px, for screen-space sizes
 }
 
@@ -62,6 +66,9 @@ export class Scene {
     private starCount = 0;
     private readonly ringVao: WebGLVertexArrayObject;
     private readonly ringCount: number;
+    private readonly ringData: Float32Array;                   // unit ring: ax ay az bx by bz r g b a lon kind per instance
+    private readonly maskBuf: WebGLBuffer;
+    private readonly mask: Float32Array<ArrayBuffer>;
     private readonly tex = {} as Record<MapName, WebGLTexture>;
     private target: Target | null = null;
     private bloomA: Target | null = null;
@@ -91,6 +98,9 @@ export class Scene {
 
         const ring = buildRing(1, 1);                          // unit rings, scaled by uScale and uMoonScale
         this.ringCount = ring.count;
+        this.ringData = ring.data;
+        this.mask = new Float32Array(new ArrayBuffer(ring.count * 4)).fill(1);
+        this.maskBuf = makeBuffer(gl, this.mask, gl.DYNAMIC_DRAW);
         const rb = makeBuffer(gl, ring.data);
         const S = 48;
         this.ringVao = makeVao(gl, [
@@ -98,6 +108,7 @@ export class Scene {
             { buffer: rb, loc: 1, size: 3, stride: S, offset: 12, divisor: 1 },
             { buffer: rb, loc: 2, size: 4, stride: S, offset: 24, divisor: 1 },
             { buffer: rb, loc: 3, size: 2, stride: S, offset: 40, divisor: 1 },
+            { buffer: this.maskBuf, loc: 4, size: 1, divisor: 1 },
         ]);
 
         // Stand-ins until the real maps arrive: a deep-ocean blue, no lights, no cloud, mid grey, black sky.
@@ -144,6 +155,29 @@ export class Scene {
         }
     }
 
+    // Fade the hairline where it would meet the screen edge or the overlay text. Each segment is judged at its middle.
+    private updateMask(s: SceneState): void {
+        const d = this.ringData, m = this.mask;
+        for (let i = 0; i < this.ringCount; i++) {
+            const o = i * RING_FLOATS;
+            const sc = d[o + 11] > 3.5 ? s.moonRingRadius : s.ringRadius;
+            const p = project(s.vp, [((d[o] + d[o + 3]) / 2) * sc, ((d[o + 1] + d[o + 4]) / 2) * sc, ((d[o + 2] + d[o + 5]) / 2) * sc], s.cssW, s.cssH);
+            m[i] = maskAlpha(p.x, p.y, s.cssW, s.cssH, s.rects);
+        }
+        const gl = this.gl;
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.maskBuf);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, m);
+    }
+
+    // How much of the ecliptic ring (one digit 0-9 per degree) and of the Moon ring (per 2 degrees) is drawn:
+    // published for the overlap check. The ring is the first 360 instances, the Moon ring the last 180.
+    ringVisibility(): { ring: string; moon: string } {
+        let ring = '', moon = '';
+        for (let i = 0; i < 360; i++) ring += Math.round(this.mask[i] * 9);
+        for (let i = this.ringCount - 180; i < this.ringCount; i++) moon += Math.round(this.mask[i] * 9);
+        return { ring, moon };
+    }
+
     get renderSize(): { w: number; h: number } {
         return { w: this.target?.w ?? 0, h: this.target?.h ?? 0 };
     }
@@ -187,6 +221,7 @@ export class Scene {
         gl.bindVertexArray(this.empty);
 
         const cxT = s.cx * px, cyT = t.h - s.cy * px;             // dial centre, GL pixel space
+        this.updateMask(s);
 
         // sky
         {
@@ -233,7 +268,12 @@ export class Scene {
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
-        {   // Earth (radius 1 at the origin); the quad also covers the atmosphere's outer glow
+        // Far body first: each body's edge is anti-aliased by its own coverage, so the nearer one must blend over the
+        // farther one's finished pixels. Drawn the other way round the Moon would overwrite the Earth's soft limb with
+        // hard steps where it passes behind it.
+        const moonDist = Math.hypot(s.eye[0] - s.moonPos[0], s.eye[1] - s.moonPos[1], s.eye[2] - s.moonPos[2]);
+
+        const drawEarth = () => {   // Earth (radius 1 at the origin); the quad also covers the atmosphere's outer glow
             const p = this.p.earth;
             gl.useProgram(p.p);
             this.billboard(p, s, [0, 0, 0], quad(1.3, s.dist));
@@ -251,11 +291,11 @@ export class Scene {
             this.bind(1, this.tex.earthLights, p, 'uLights');
             this.bind(2, this.tex.clouds, p, 'uClouds');
             gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        }
+        };
 
-        {   // Moon at its true size ratio
+        const drawMoon = () => {   // Moon at its true size ratio
             const p = this.p.moon;
-            const d = Math.hypot(s.eye[0] - s.moonPos[0], s.eye[1] - s.moonPos[1], s.eye[2] - s.moonPos[2]);
+            const d = moonDist;
             gl.useProgram(p.p);
             this.billboard(p, s, s.moonPos, quad(s.moonRadius, d) * 1.1);
             gl.uniform3fv(p.loc('uEye'), s.eye);
@@ -267,7 +307,9 @@ export class Scene {
             gl.uniform2f(p.loc('uFx'), s.fx.moon, s.texFade.moon);
             this.bind(0, this.tex.moon, p, 'uMoon');
             gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        }
+        };
+
+        if (moonDist > s.dist) { drawMoon(); drawEarth(); } else { drawEarth(); drawMoon(); }
 
         // hairlines and the Sun: additive, depth tested, no depth write
         gl.depthMask(false);
@@ -347,6 +389,7 @@ export class Scene {
         if (this.target) freeTarget(gl, this.target);
         if (this.bloomA) freeTarget(gl, this.bloomA);
         if (this.bloomB) freeTarget(gl, this.bloomB);
+        gl.deleteBuffer(this.maskBuf);
         gl.deleteVertexArray(this.ringVao);
         if (this.starVao) gl.deleteVertexArray(this.starVao);
         gl.deleteVertexArray(this.empty);

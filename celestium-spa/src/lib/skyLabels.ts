@@ -16,13 +16,16 @@ export function outwardCentre(p: { x: number; y: number }, d: { x: number; y: nu
 
 const toRect = (b: LabelBox, pad: number): Rect => ({ x0: b.cx - b.w / 2 - pad, y0: b.cy - b.h / 2 - pad, x1: b.cx + b.w / 2 + pad, y1: b.cy + b.h / 2 + pad });
 
+export const LABEL_EDGE_MARGIN = 12;     // px: a name this close to the screen edge is not drawn
+
 export function visibleLabels(items: Placed[], rects: Rect[], vw: number, vh: number, pad = 2): boolean[] {
     const out = items.map(() => false);
     const order = items.map((_, i) => i).sort((a, b) => items[a].priority - items[b].priority);
     const kept: Rect[] = [];
     for (const i of order) {
         const r = toRect(items[i].box, pad);
-        const onScreen = r.x0 >= 0 && r.y0 >= 0 && r.x1 <= vw && r.y1 <= vh;
+        const m = LABEL_EDGE_MARGIN;
+        const onScreen = r.x0 >= m && r.y0 >= m && r.x1 <= vw - m && r.y1 <= vh - m;
         if (!onScreen || rects.some(t => rectsOverlap(r, t)) || kept.some(k => rectsOverlap(r, k))) continue;
         out[i] = true;
         kept.push(r);

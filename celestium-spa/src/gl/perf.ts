@@ -8,6 +8,7 @@ import type { DrsState, WatchdogState } from '../lib/skyQuality';
 
 const EVAL_MS = 500;                  // how often the resolution controller looks at the median frame time
 const IGNORE_MS = 1000;               // a gap this long is a backgrounded tab, not slowness
+const GRACE_MS = 2500;                // after the textures are in: shader compiles, uploads and the ignition are not the steady state
 
 export interface PerfFacts {
     tier: string;
@@ -40,6 +41,7 @@ export class PerfMonitor {
     private wd: WatchdogState = initialWatchdog();
     private sinceEval = 0;
     private frames = 0;
+    private armedAt: number | null = null;
     private facts: PerfFacts;
     private text: HTMLPreElement | null = null;
     private shownAt = 0;
@@ -52,12 +54,19 @@ export class PerfMonitor {
         this.facts = facts;
     }
 
+    // The scene is ready: the resolution controller and the watchdog start judging after a short grace period.
+    arm(now: number): void {
+        this.readyMs = now;
+        this.armedAt = now;
+    }
+
     // One call per rendered frame. dtMs is the rAF interval, cpuMs the time spent in draw().
-    frame(dtMs: number, cpuMs: number): PerfAction {
+    frame(dtMs: number, cpuMs: number, now: number): PerfAction {
         this.frames++;
         if (dtMs >= IGNORE_MS) { this.sinceEval = 0; return {}; }
         this.win.push(dtMs);
         this.cpu.push(cpuMs);
+        if (this.armedAt === null || now - this.armedAt < GRACE_MS) return {};
         this.wd = stepWatchdog(this.wd, dtMs);
         if (this.wd.tripped) return { fallback: true };
         this.sinceEval += dtMs;
@@ -108,7 +117,7 @@ export class PerfMonitor {
         box.append(text, button);
         host.appendChild(box);
         this.text = text;
-        return () => { box.remove(); delete w.__celestium; this.text = null; };
+        return () => { box.remove(); this.text = null; };                   // window.__celestium stays: after a fallback it still tells the probe why
     }
 
     // Cheap enough to call every frame: it only touches the DOM four times a second.

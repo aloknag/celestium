@@ -5,7 +5,7 @@ import type { FrameMode, GlParams } from '../lib/glParams';
 import { project } from '../lib/mat4';
 import { buildView, cameraPose, dialWeight, standSwingStart, standTargetDeg, stepStandSwing, sway } from '../lib/skyCamera';
 import type { StandSwing, View } from '../lib/skyCamera';
-import { DEFAULT_PITCH_DEG, framingAtPose, framingFor, PITCH_DIAL_DEG, PITCH_MIN_DEG, SWAY_PITCH_DEG } from '../lib/skyFraming';
+import { DEFAULT_PITCH_DEG, framingAt, framingSmooth, PITCH_DIAL_DEG, PITCH_MIN_DEG, SWAY_PITCH_DEG } from '../lib/skyFraming';
 import type { Framing } from '../lib/skyFraming';
 import { chooseFloatYaw } from '../lib/skyHeading';
 import type { Heading } from '../lib/skyHeading';
@@ -27,7 +27,7 @@ import { mat3Apply, mat3Transpose } from '../lib/vec';
 import type { Vec3 } from '../lib/vec';
 import { fetchBitmap, fetchManifest, fetchStars, joinStars, MAP_NAMES } from './assets';
 import type { MapName } from './assets';
-import { createContext, watchContext } from './core/context';
+import { createContext, reenableExtensions, watchContext } from './core/context';
 import type { GlCtx } from './core/context';
 import { texFromBitmap } from './core/textures';
 import { attachInput } from './input';
@@ -166,7 +166,7 @@ class Renderer implements GlHandle {
         if (!manifest || gen !== this.generation || this.disposed) return;
         Promise.all([
             fetchStars(manifest.stars.file),
-            manifest.faintStars ? fetchStars(manifest.faintStars.file).catch(() => null) : Promise.resolve(null),
+            manifest.faintStars && this.o.params.faint ? fetchStars(manifest.faintStars.file).catch(() => null) : Promise.resolve(null),
         ]).then(([bright, faint]) => {
             if (gen !== this.generation || this.disposed) return;
             const s = joinStars(bright, faint);
@@ -196,7 +196,13 @@ class Renderer implements GlHandle {
         this.lost = false;
         this.ready = false;
         this.t0 = performance.now();
-        this.initScene();
+        reenableExtensions(this.ctx.gl);
+        try {
+            this.initScene();
+        } catch (e) {
+            console.warn('GPU scene could not be rebuilt after a context loss:', e);
+            this.o.onFallback('context-restore-failed');
+        }
     }
 
     isReady(): boolean { return this.ready; }
@@ -284,11 +290,13 @@ class Renderer implements GlHandle {
             standOffsetDeg: this.swing.value,
         };
         const pose = cameraPose({ ...poseIn, pitchDeg: pitch });
-        // The framing is fitted for the top of the sway, so the Earth never zooms with the breathing, and for the
-        // camera as it really is: in Stand the Earth's own tilt rolls and tips the ring through the day.
-        const fitPose = cameraPose({ ...poseIn, yawSwayDeg: 0, pitchDeg: clamp(this.cam.pitch + SWAY_PITCH_DEG * calm, PITCH_MIN_DEG, PITCH_DIAL_DEG) });
-        const key = [w, h, ...fitPose.eyeDir, ...fitPose.up].map((v, i) => (i < 2 ? v : Math.round(v * 250))).join(',');
-        if (key !== this.fitKey || this.fitWant === null) { this.fitKey = key; this.fitWant = framingFor(w, h, fitPose); }
+        // One Earth size in every pose: the framing is the Float one for this tilt, fitted for the top of the sway (so it
+        // neither zooms with the breathing nor pumps as Stand's Earth-fixed camera tips the ring through the day).
+        // Where the ring, tilted and rolled, then reaches the screen edge or the text, the hairline fades there
+        // instead (skyMask.ts); labels hide and the Sun glow dims in the same places.
+        const fitPitch = clamp(this.cam.pitch + SWAY_PITCH_DEG * calm, PITCH_MIN_DEG, PITCH_DIAL_DEG);
+        const key = `${w}x${h}@${fitPitch.toFixed(1)}`;
+        if (key !== this.fitKey || this.fitWant === null) { this.fitKey = key; this.fitWant = framingSmooth(w, h, fitPitch); }
         const want = this.fitWant;
         if (this.fit === null || frame.reduced) this.fit = { ppu: want.ppu, cy: want.cy };
         else {
@@ -296,7 +304,7 @@ class Renderer implements GlHandle {
             this.fit.ppu += (want.ppu - this.fit.ppu) * ease;
             this.fit.cy += (want.cy - this.fit.cy) * ease;
         }
-        const f = framingAtPose(w, h, fitPose, this.fit.ppu, this.fit.cy);
+        const f = framingAt(w, h, fitPitch, this.fit.ppu, this.fit.cy);
         const view = buildView(f, pose, w, h, this.o.params.handedness === 'mirror');
         const R = f.ringRadius;
         const sunPos: Vec3 = [sunDir[0] * R, sunDir[1] * R, sunDir[2] * R];
@@ -320,6 +328,7 @@ class Renderer implements GlHandle {
             fx: { sun: this.sunDim * parts.sun, ring: parts.ring, moon: parts.moon, stars: parts.stars, milkyWay: parts.milkyWay, earth: parts.earth, lights: parts.lights, atmosphere: parts.atmosphere },
             texFade: { ...this.texFade },
             grid: this.o.params.grid,
+            rects: this.rects,
             ppu: f.ppu,
         };
     }
@@ -363,6 +372,8 @@ class Renderer implements GlHandle {
             rects: this.rects,
             pitch: r1(this.cam.pitch), swing: r1(this.swing.value),
             heading: this.heading && { yaw: this.heading.yawDeg, sunAz: this.heading.sunAzDeg, lit: Math.round(this.heading.lit * 100) / 100, bandLat: r1(this.heading.bandLatDeg) },
+            ringVis: this.scene.ringVisibility().ring,
+            moonVis: this.scene.ringVisibility().moon,
             labels: this.labels.boxes().map(l => ({ n: l.name, x: r1(l.cx), y: r1(l.cy), w: r1(l.w), h: r1(l.h), v: l.visible ? 1 : 0 })),
         });
     }
@@ -387,14 +398,14 @@ class Renderer implements GlHandle {
         });
         this.labels.setTitle(ig ? ig.parts.title : 0);
         this.publishBodies(s);
-        const act = this.perf.frame(frame.dtMs, performance.now() - t0);
+        const act = this.perf.frame(frame.dtMs, performance.now() - t0, performance.now());
         if (act.scale !== undefined) { this.renderScale = act.scale; this.applySize(); }
         if (act.fallback) this.o.onFallback('slower than 20 fps for 5 s');
         this.perf.paint(performance.now());
 
         if (!this.ready && ((this.loaded.size === MAP_NAMES.length && this.starsLoaded) || performance.now() - this.t0 > READY_TIMEOUT_MS)) {
             this.ready = true;
-            this.perf.readyMs = performance.now();
+            this.perf.arm(performance.now());
             this.o.canvas.dataset.glReady = '1';
             this.o.onReady();
         }

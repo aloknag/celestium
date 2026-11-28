@@ -76,6 +76,12 @@ describe('parseGlParams', () => {
         expect(parseGlParams('?gl=1&stand=far').standSide).toBe('far');
     });
 
+    it('faint=0 leaves out the decorative faint stars; they are on by default', () => {
+        expect(parseGlParams('?gl=1').faint).toBe(true);
+        expect(parseGlParams('?gl=1&faint=0').faint).toBe(false);
+        expect(parseGlParams('?faint=0').faint).toBe(true);        // without gl=1 nothing is read
+    });
+
     it('grid=1 asks for the debug graticule on the Earth', () => {
         expect(parseGlParams('?gl=1').grid).toBe(false);
         expect(parseGlParams('?gl=1&grid=1').grid).toBe(true);

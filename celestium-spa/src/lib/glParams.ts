@@ -17,6 +17,7 @@ export interface GlParams {
     grid: boolean;                          // ?grid=1: debug graticule on the Earth (red = 0°, green = 90°E, cyan = 90°W)
     capture: boolean;                       // ?cap=1: with ?t=, read as live (no SIMULATED badge) for stills and video
     standSide: 'auto' | 'near' | 'far';     // ?stand=: auto = near the user below the Dial, far in it; near / far force a side
+    faint: boolean;                         // ?faint=0 leaves out the decorative faint stars (to see the sky without them)
     handedness: Handedness;                 // ?hand=mirror
 }
 
@@ -37,7 +38,7 @@ const inRange = (v: number | null, lo: number, hi: number, fallback: number): nu
 
 const OFF: GlParams = {
     enabled: false, tier: null, frame: 'float', pitchDeg: null, lat: DEFAULT_LAT, lon: DEFAULT_LON,
-    fixedMs: null, perf: false, intro: 'auto', grid: false, capture: false, standSide: 'auto', handedness: 'physical',
+    fixedMs: null, perf: false, intro: 'auto', grid: false, capture: false, standSide: 'auto', faint: true, handedness: 'physical',
 };
 
 // Without gl=1 every other switch is ignored: the default landing must not change for any URL.
@@ -66,6 +67,7 @@ export function parseGlParams(search: string): GlParams {
         intro: intro === '1' ? 'always' : intro === '0' ? 'never' : 'auto',
         grid: q.get('grid') === '1',
         capture: q.get('cap') === '1',
+        faint: q.get('faint') !== '0',
         standSide: q.get('stand') === 'near' ? 'near' : q.get('stand') === 'far' ? 'far' : 'auto',
         handedness: q.get('hand') === 'mirror' ? 'mirror' : 'physical',
     };

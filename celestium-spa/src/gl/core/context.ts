@@ -33,6 +33,13 @@ export function createContext(canvas: HTMLCanvasElement): GlCtx | null {
     };
 }
 
+// A restored context starts without its extensions: HDR render targets are incomplete until EXT_color_buffer_float
+// is requested again (found by scripts/capture/fallback.mjs, which loses the context twice).
+export function reenableExtensions(gl: WebGL2RenderingContext): void {
+    gl.getExtension('EXT_color_buffer_float');
+    gl.getExtension('EXT_texture_filter_anisotropic');
+}
+
 // preventDefault on loss is what lets the browser fire "restored".
 export function watchContext(canvas: HTMLCanvasElement, onLost: () => void, onRestored: () => void): () => void {
     const lost = (e: Event) => { e.preventDefault(); onLost(); };

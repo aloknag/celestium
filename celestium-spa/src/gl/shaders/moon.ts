@@ -39,11 +39,13 @@ void main() {
     float mu = max(dot(n, -rd), 0.04);
     float lunar = mix(mu0, 2.0 * mu0 / (mu0 + mu), 0.75);
     vec3 col = albedo * SUN_COL * lunar;
+    float rim = mix(0.62, 1.0, smoothstep(0.0, 0.45, mu));        // limb darkening: a darker edge separates the Moon from whatever it touches
 
     vec3 toEarth = normalize(-uCenter);
     col += (albedo + 0.025) * vec3(0.60, 0.74, 1.0) * uEarthshine * 0.50 * max(dot(n, toEarth), 0.0);   // faint, readable blue-grey on the dark side (the tone curve crushes darks, so it is set by eye)
 
     float cov = clamp((1.0 - h) * uRadius / uPix + 0.5, 0.0, 1.0);
+    col *= rim;
     outColor = vec4(col * cov * uFx.x, cov * uFx.x);
     vec4 clip = uVP * vec4(uCenter + n * uRadius, 1.0);
     gl_FragDepth = cov > 0.5 ? clip.z / clip.w * 0.5 + 0.5 : 1.0;

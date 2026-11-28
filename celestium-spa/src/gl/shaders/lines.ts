@@ -9,6 +9,7 @@ layout(location = 0) in vec3 aA;
 layout(location = 1) in vec3 aB;
 layout(location = 2) in vec4 aColor;
 layout(location = 3) in vec2 aLonKind;
+layout(location = 4) in float aMask;     // 0..1: the hairline gives way near the screen edge and near text (skyMask.ts)
 uniform mat4 uVP;
 uniform float uScale;         // ring radius in Earth radii: the geometry is built on a unit ring
 uniform float uMoonScale;     // Moon ring radius in Earth radii
@@ -55,13 +56,14 @@ void main() {
         float spacing = length(screenOf(vec3(cos(a1), sin(a1), 0.0) * uScale) - screenOf(vec3(cos(a0), sin(a0), 0.0) * uScale)) / uCss;
         alpha *= smoothstep(2.6, 4.4, spacing);
     }
+    if (kind > 0.5 && kind < 3.5) alpha *= smoothstep(1.5, 5.0, length(sb - sa) / uCss);                   // a tick seen edge-on is a smear, not a tick
     float inSector = step(mod(lon - uSector.x + 360.0, 360.0), uSector.y - uSector.x);
     if (kind < 0.5 || kind > 2.5 && kind < 3.5) {                                  // ring and sector ticks
         rgb = mix(rgb, vec3(1.0, 0.81, 0.54), inSector);
         alpha *= 1.0 + 2.2 * inSector;
     }
     float away = abs(mod(lon - uSunLon + 540.0, 360.0) - 180.0) / 180.0;           // 0 at the Sun, 1 opposite
-    alpha *= smoothstep(uReveal * 1.04 + 0.02, uReveal * 1.04 - 0.06, away) * uGain;
+    alpha *= smoothstep(uReveal * 1.04 + 0.02, uReveal * 1.04 - 0.06, away) * uGain * aMask;
     vColor = vec4(rgb, alpha);
 }
 `;

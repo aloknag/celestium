@@ -31,6 +31,12 @@ describe('visibleLabels', () => {
     it('hides a label that leaves the viewport', () => {
         expect(visibleLabels([{ box: box(10, 300), priority: 0 }, { box: box(790, 300), priority: 0 }], [], 800, 600)).toEqual([false, false]);
     });
+    it('hides a label that comes within the edge margin of the screen', () => {
+        expect(visibleLabels([{ box: box(40, 300), priority: 0 }], [], 800, 600)).toEqual([false]);       // its left edge is at 10: inside the 12 px margin
+        expect(visibleLabels([{ box: box(46, 300), priority: 0 }], [], 800, 600)).toEqual([true]);        // left edge at 16
+        expect(visibleLabels([{ box: box(300, 8), priority: 0 }], [], 800, 600)).toEqual([false]);
+        expect(visibleLabels([{ box: box(300, 590), priority: 0 }], [], 800, 600)).toEqual([false]);
+    });
     it('hides a label that touches a text rectangle', () => {
         expect(visibleLabels([{ box: box(120, 40), priority: 0 }], rects, 800, 600)).toEqual([false]);
     });
