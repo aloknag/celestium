@@ -1,6 +1,6 @@
 # M0 final report: evidence list
 
-Worktree `C:\Users\nagal\orca\workspaces\calendar\immersive-webgl`, branch `feat/immersive-webgl` (from `main` a7899e9). Nothing pushed, no PR.
+Branch `feat/immersive-webgl` (from `main` a7899e9).
 The measurements, tables and reasoning are in `docs\perf\m0-results.md`; this page is the checklist.
 
 ## (a) Commits (`git log --oneline main..HEAD`)
