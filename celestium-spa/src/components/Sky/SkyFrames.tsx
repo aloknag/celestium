@@ -14,7 +14,8 @@ const FRAMES: ReadonlyArray<{ frame: FrameMode; text: string; title: string }> =
 
 const FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-night-sun';
 
-// The point-of-view chips of the GPU landing. Keep the geometry in sync with lib/skyOverlayModel.ts: bottom-left
+// The point-of-view chips of the GPU landing. No z-index on purpose: above the canvases (they come earlier in the page),
+// below the overlay (z-10), so the Menu panel opens over them instead of under them. Keep the geometry in sync with lib/skyOverlayModel.ts: bottom-left
 // from 768 px, centred above the sentence on phones, bottom-left and low in short windows.
 export function SkyFrames({ frame, onFrame }: SkyFramesProps): ReactElement | null {
     if (frame === undefined) return null;
@@ -23,7 +24,7 @@ export function SkyFrames({ frame, onFrame }: SkyFramesProps): ReactElement | nu
             data-sky="frames"
             role="group"
             aria-label="Point of view"
-            className="pointer-events-auto absolute bottom-[102px] left-1/2 z-10 flex -translate-x-1/2 gap-2 md:bottom-[26px] md:left-7 md:translate-x-0 [@media(max-height:479.98px)]:bottom-2"
+            className="pointer-events-auto absolute bottom-[102px] left-1/2 flex -translate-x-1/2 gap-2 md:bottom-[26px] md:left-7 md:translate-x-0 [@media(max-height:479.98px)]:bottom-2"
         >
             {FRAMES.map(f => {
                 const active = frame === f.frame;
