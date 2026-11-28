@@ -3,6 +3,7 @@ import type { ReactElement } from 'react';
 import { drawSky } from './drawSky';
 import type { SkyFrame } from './drawSky';
 import { dayFraction, meridianLongitude, skyAt } from '../../lib/sky';
+import { memoByTime } from '../../lib/skyMemo';
 import { dialLayout } from '../../lib/skyLayout';
 import type { SkySnapshot } from '../../lib/sky';
 import { FROZEN_MODES, stepModelTime } from '../../lib/skyClock';
@@ -116,6 +117,7 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl }: SkySceneProps
         ro.observe(canvas);
         resize();
 
+        const skyOnGpu = memoByTime(skyAt);                                            // once the GPU draws the sky, Sun and Moon are asked for only every quarter second
         let raf = 0;
         let last = performance.now();
         let modelMs = fixedMs ?? Date.now();
@@ -133,7 +135,7 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl }: SkySceneProps
             modelMs = stepModelTime(modelMs, dtMs, m, fixedMs ?? Date.now());
             const scrubMs = gl?.step(dtMs, modelMs) ?? 0;        // the user's turn of time (or a pause), on top of the one clock
             const date = new Date(modelMs + scrubMs);
-            const sky = skyAt(date);
+            const sky = glState === 'on' ? skyOnGpu(date) : skyAt(date);
             const liveDay = dayFraction(date);
             const liveMeridian = meridianLongitude(sky.sunLon, liveDay);
             const frozen = FROZEN_MODES.has(m);

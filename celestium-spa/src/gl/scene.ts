@@ -55,6 +55,7 @@ export interface SceneState {
 const MW_GC_U = 0.49;
 const MW_GAIN = 0.5;
 const EXPOSURE = 1.0;
+const MASK_MOVE_PX = 0.25;          // the hairline's fade is judged again once the ring has moved this far on the screen (see updateMask)
 
 type Slot = 'sky' | 'stars' | 'earth' | 'moon' | 'sun' | 'lines' | 'bright' | 'blur' | 'composite';
 
@@ -74,6 +75,8 @@ export class Scene {
     private readonly ringData: Float32Array;                   // unit ring: ax ay az bx by bz r g b a lon kind per instance
     private readonly maskBuf: WebGLBuffer;
     private readonly mask: Float32Array<ArrayBuffer>;
+    private readonly maskProbes: number[];                       // a dozen segments spread round both rings: where they are says whether the ring has moved
+    private readonly maskSeen = { rects: null as Rect[] | null, w: 0, h: 0, R: 0, moonR: 0, at: new Float64Array(24) };   // what the last full mask update looked at
     private readonly tex = {} as Record<MapName, WebGLTexture>;
     private target: Target | null = null;
     private bloomA: Target | null = null;
@@ -106,6 +109,7 @@ export class Scene {
         this.ringCount = ring.count;
         this.ringData = ring.data;
         this.mask = new Float32Array(new ArrayBuffer(ring.count * 4)).fill(1);
+        this.maskProbes = [0, 45, 90, 135, 180, 225, 270, 315, 0, 45, 90, 135].map((i, k) => (k < 8 ? i : ring.count - 180 + i));
         this.maskBuf = makeBuffer(gl, this.mask, gl.DYNAMIC_DRAW);
         const rb = makeBuffer(gl, ring.data);
         const S = 48;
@@ -173,17 +177,35 @@ export class Scene {
     }
 
     // Fade the hairline where it would meet the screen edge or the overlay text. Each segment is judged at its middle.
+    // The fade is a smooth function of where a segment is on the screen, so it is worked out again only once the ring
+    // has moved a quarter of a pixel (the probe segments tell) or the text rectangles, the screen or the ring's size
+    // changed: a camera at rest, a frozen sky and the slow sway skip most frames.
     private updateMask(s: SceneState): void {
-        const d = this.ringData, m = this.mask;
+        const seen = this.maskSeen;
+        let stale = seen.rects !== s.rects || seen.w !== s.cssW || seen.h !== s.cssH
+            || Math.abs(seen.R - s.ringRadius) > 1e-6 || Math.abs(seen.moonR - s.moonRingRadius) > 1e-6;
+        for (let k = 0; k < this.maskProbes.length && !stale; k++) {
+            const p = this.segmentAt(this.maskProbes[k], s);
+            stale = Math.abs(p.x - seen.at[2 * k]) > MASK_MOVE_PX || Math.abs(p.y - seen.at[2 * k + 1]) > MASK_MOVE_PX;
+        }
+        if (!stale) return;
+        const m = this.mask;
         for (let i = 0; i < this.ringCount; i++) {
-            const o = i * RING_FLOATS;
-            const sc = d[o + 11] > 3.5 ? s.moonRingRadius : s.ringRadius;
-            const p = project(s.vp, [((d[o] + d[o + 3]) / 2) * sc, ((d[o + 1] + d[o + 4]) / 2) * sc, ((d[o + 2] + d[o + 5]) / 2) * sc], s.cssW, s.cssH);
+            const p = this.segmentAt(i, s);
             m[i] = maskAlpha(p.x, p.y, s.cssW, s.cssH, s.rects);
         }
         const gl = this.gl;
         gl.bindBuffer(gl.ARRAY_BUFFER, this.maskBuf);
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, m);
+        this.maskProbes.forEach((i, k) => { const p = this.segmentAt(i, s); seen.at[2 * k] = p.x; seen.at[2 * k + 1] = p.y; });
+        seen.rects = s.rects; seen.w = s.cssW; seen.h = s.cssH; seen.R = s.ringRadius; seen.moonR = s.moonRingRadius;
+    }
+
+    // Where the middle of ring segment i is on the screen (CSS px).
+    private segmentAt(i: number, s: SceneState): { x: number; y: number } {
+        const d = this.ringData, o = i * RING_FLOATS;
+        const sc = d[o + 11] > 3.5 ? s.moonRingRadius : s.ringRadius;
+        return project(s.vp, [((d[o] + d[o + 3]) / 2) * sc, ((d[o + 1] + d[o + 4]) / 2) * sc, ((d[o + 2] + d[o + 5]) / 2) * sc], s.cssW, s.cssH);
     }
 
     // How much of the ecliptic ring (one digit 0-9 per degree) and of the Moon ring (per 2 degrees) is drawn:

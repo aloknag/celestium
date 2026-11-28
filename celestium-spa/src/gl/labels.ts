@@ -19,6 +19,7 @@ const SUN = 'rgba(255,206,138,0.97)';
 const GAP_PX = 14;               // the box edge keeps this far from the ring
 const SUN_EXTRA_PX = 8;          // the Sun's own name steps further out, off its glow
 const FADE_S = 0.16;
+const MOVE_PX = 0.25;            // a name is moved on the page once it is this far from where it was drawn: each move costs the browser a style pass and a new layer tree, and a quarter pixel is not seen
 const MOON_GAP_PX = 6;           // the Moon's label sits this far off the Moon's limb
 const MOON_COLOR = 'rgba(232,236,245,0.86)';
 
@@ -55,6 +56,7 @@ export class Labels {
     private readonly labels: SectorLabel[];
     private info: LabelInfo[] = [];
     private readonly title: HTMLDivElement;
+    private titleShown = '';                                        // the opacity last written: the card is off for nearly the whole session
     private readonly moonEl: HTMLSpanElement;
     private readonly moonPath: SVGPathElement;
     private moonKey = '';
@@ -108,7 +110,10 @@ export class Labels {
     // The ignition title card: p runs 0..1..0 (rise, hold, fall).
     setTitle(p: number): void {
         const v = Math.min(1, Math.max(0, p));
-        this.title.style.opacity = v.toFixed(3);
+        const opacity = v.toFixed(3);
+        if (opacity === this.titleShown) return;
+        this.titleShown = opacity;
+        this.title.style.opacity = opacity;
         this.title.style.transform = `translateY(calc(-50% + ${((1 - v) * 10).toFixed(1)}px))`;
     }
 
@@ -172,7 +177,7 @@ export class Labels {
             if (Math.abs(this.shown[i] - (vis[i] ? 1 : 0)) < 0.004) this.shown[i] = vis[i] ? 1 : 0;
             const o = (1 - 0.5 * p.far) * v.opacity * this.shown[i] * (v.progress ? v.progress(i, this.labels.length) : 1);
             const prev = this.last[i];
-            if (Math.abs(prev[0] - p.box.cx) > 0.05 || Math.abs(prev[1] - p.box.cy) > 0.05) {
+            if (Math.abs(prev[0] - p.box.cx) > MOVE_PX || Math.abs(prev[1] - p.box.cy) > MOVE_PX) {
                 el.style.transform = `translate3d(${p.box.cx.toFixed(1)}px,${p.box.cy.toFixed(1)}px,0) translate(-50%,-50%)`;
                 prev[0] = p.box.cx; prev[1] = p.box.cy;
             }
@@ -198,7 +203,7 @@ export class Labels {
         if (Math.abs(this.moonShown - (visible ? 1 : 0)) < 0.004) this.moonShown = visible ? 1 : 0;
         const o = v.opacity * this.moonShown * (v.progress ? v.progress(this.labels.length - 1, this.labels.length) : 1);
         const last = this.moonLast;
-        if (Math.abs(last[0] - box.cx) > 0.05 || Math.abs(last[1] - box.cy) > 0.05) {
+        if (Math.abs(last[0] - box.cx) > MOVE_PX || Math.abs(last[1] - box.cy) > MOVE_PX) {
             this.moonEl.style.transform = `translate3d(${box.cx.toFixed(1)}px,${box.cy.toFixed(1)}px,0) translate(-50%,-50%)`;
             last[0] = box.cx; last[1] = box.cy;
         }

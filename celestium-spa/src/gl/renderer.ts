@@ -12,6 +12,7 @@ import type { Heading } from '../lib/skyHeading';
 import { distanceToRects, glareDim, overlayRects } from '../lib/skyOverlayModel';
 import type { Rect } from '../lib/skyOverlayModel';
 import { earthOrientation, eqjToScene, galacticToScene, geoToEarthFixed, moonState, MOON_EARTH_RATIO, sunDirection } from '../lib/skyGl';
+import { memoByTime } from '../lib/skyMemo';
 import { INTRO_MS, introClock, introParts, labelProgress, markIgnited, readIgnited, shouldPlayIntro } from '../lib/skyIntro';
 import type { IntroParts } from '../lib/skyIntro';
 import { readSettings, rememberSetting, resolveSettings } from '../lib/glSettings';
@@ -119,6 +120,8 @@ class Renderer implements GlHandle {
     private swing: StandSwing;
     private rects: Rect[] = [];
     private sunDim = 1;
+    // The ephemeris, asked again only when the time has moved a quarter of a second (lib/skyMemo.ts): a good share of a phone's frame otherwise.
+    private readonly astro = { earth: memoByTime(earthOrientation), sun: memoByTime(sunDirection), moon: memoByTime(moonState), skyRot: memoByTime(eqjToScene), gal: memoByTime(galacticToScene) };
     private fitKey = '';
     private fitWant: Framing | null = null;                     // the solver's answer for the last camera, reused until the camera moves
     private fit: { ppu: number; cy: number } | null = null;   // the Earth's size and place, eased so a solver step never shows
@@ -381,11 +384,11 @@ class Renderer implements GlHandle {
 
     private buildState(frame: GlFrame, ig: { parts: IntroParts; t: number } | null): SceneState {
         const w = this.cssW, h = this.cssH;
-        const natural = earthOrientation(frame.date);
+        const natural = this.astro.earth(frame.date);
         this.spin = stepSpin(this.spin ?? initialSpin(natural.gastDeg), natural.gastDeg, frame.frozen, frame.dtMs, frame.reduced);
         const eo = this.spin.shown === natural.gastDeg ? natural : earthOrientation(frame.date, this.spin.shown);
-        const sunDir = sunDirection(frame.date);
-        const moon = moonState(frame.date);
+        const sunDir = this.astro.sun(frame.date);
+        const moon = this.astro.moon(frame.date);
         const parts = ig?.parts ?? ALL_ON;
         let moonDir: Vec3 = moon.dir;
         if (parts.moon < 1) {                                      // ignition: the Moon slides along its ring from the Sun's longitude
@@ -394,7 +397,7 @@ class Renderer implements GlHandle {
             const c = Math.cos(turn), sn = Math.sin(turn);
             moonDir = [moon.dir[0] * c - moon.dir[1] * sn, moon.dir[0] * sn + moon.dir[1] * c, moon.dir[2]];
         }
-        const sceneToGal = mat3Transpose(galacticToScene(frame.date));
+        const sceneToGal = mat3Transpose(this.astro.gal(frame.date));
         if (this.heading === null || this.headingMirror !== this.settings.mirror) {   // a switch of the Earth keeps the heading unless the Sun would land on the text
             this.heading = chooseFloatYaw({ sunLonDeg: frame.sky.sunLon, w, h, elevDeg: this.cam.pitchTarget, sceneToGal, mirror: this.settings.mirror, keepYawDeg: this.heading?.yawDeg });
             this.headingMirror = this.settings.mirror;
@@ -443,7 +446,7 @@ class Renderer implements GlHandle {
             sunDir, sunPos, earthRot: eo.matrix,
             youEF: geoToEarthFixed(this.o.params.lat, this.o.params.lon),
             moonPos, moonRot: moon.matrix, moonRadius: MOON_EARTH_RATIO, earthshine: moon.earthshine,
-            skyRot: eqjToScene(frame.date), sceneToGal,
+            skyRot: this.astro.skyRot(frame.date), sceneToGal,
             ringRadius: R, moonRingRadius: f.moonRingRadius, sunLon: frame.sky.sunLon, sunSector: sectorAt(frame.sky.sunLon),
             timeSec: frame.reduced ? 0 : frame.tSec, cloudSpin: frame.reduced ? 0 : frame.tSec * 1.5e-4,
             twinkle: !frame.reduced,
