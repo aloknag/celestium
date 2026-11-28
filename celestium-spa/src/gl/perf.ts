@@ -3,8 +3,8 @@
 // probe (scripts/perf/fps-probe.mjs) as window.__celestium.
 import { FrameWindow } from '../lib/perfStats';
 import type { FrameStats } from '../lib/perfStats';
-import { initialDrs, initialWatchdog, stepDrs, stepWatchdog } from '../lib/skyQuality';
-import type { DrsState, WatchdogState } from '../lib/skyQuality';
+import { boundBy, initialDrs, initialWatchdog, stepDrs, stepWatchdog } from '../lib/skyQuality';
+import type { Bound, DrsSample, DrsState, WatchdogState } from '../lib/skyQuality';
 
 const EVAL_MS = 500;                  // how often the resolution controller looks at the median frame time
 const IGNORE_MS = 1000;               // a gap this long is a backgrounded tab, not slowness
@@ -20,6 +20,8 @@ export interface PerfFacts {
 export interface PerfSnapshot extends FrameStats {
     cpuP50: number;                   // ms of JavaScript + command submission per frame
     cpuP95: number;
+    gpuP50: number | null;            // GPU ms per frame, when the browser has a timer
+    bound: Bound;                     // what holds the frame rate up, as the resolution controller reads it
     scale: number;                    // render scale chosen by the controller
     renderW: number;
     renderH: number;
@@ -37,6 +39,7 @@ export interface PerfAction { scale?: number; fallback?: boolean }
 export class PerfMonitor {
     private readonly win = new FrameWindow(300);
     private readonly cpu = new FrameWindow(300);
+    private readonly gpu = new FrameWindow(300);
     private drs: DrsState = initialDrs();
     private wd: WatchdogState = initialWatchdog();
     private sinceEval = 0;
@@ -61,18 +64,19 @@ export class PerfMonitor {
     }
 
     // One call per rendered frame. dtMs is the rAF interval, cpuMs the time spent in draw().
-    frame(dtMs: number, cpuMs: number, now: number): PerfAction {
+    frame(dtMs: number, cpuMs: number, now: number, gpuMs: number | null): PerfAction {
         this.frames++;
         if (dtMs >= IGNORE_MS) { this.sinceEval = 0; return {}; }
         this.win.push(dtMs);
         this.cpu.push(cpuMs);
+        if (gpuMs !== null) this.gpu.push(gpuMs);
         if (this.armedAt === null || now - this.armedAt < GRACE_MS) return {};
         this.wd = stepWatchdog(this.wd, dtMs);
         if (this.wd.tripped) return { fallback: true };
         this.sinceEval += dtMs;
         if (this.sinceEval >= EVAL_MS) {
             const before = this.drs.scale;
-            this.drs = stepDrs(this.drs, this.win.stats().p50, this.sinceEval);
+            this.drs = stepDrs(this.drs, this.sample(), this.sinceEval);
             this.sinceEval = 0;
             if (this.drs.scale !== before) { this.scale = this.drs.scale; return { scale: this.drs.scale }; }
         }
@@ -83,16 +87,23 @@ export class PerfMonitor {
         this.facts = { ...this.facts, dpr, canvasDpr };
     }
 
+    // What the resolution controller looks at: the frame, JavaScript and (with a timer) GPU medians.
+    private sample(): DrsSample {
+        const g = this.gpu.stats();
+        return { p50Ms: this.win.stats().p50, cpuP50Ms: this.cpu.stats().p50, gpuP50Ms: g.n >= 20 ? g.p50 : null };
+    }
+
     reset(): void {
         this.win.clear();
         this.cpu.clear();
+        this.gpu.clear();
         this.frames = 0;
     }
 
     snapshot(): PerfSnapshot {
-        const s = this.win.stats(), c = this.cpu.stats();
+        const s = this.win.stats(), c = this.cpu.stats(), sm = this.sample();
         return {
-            ...s, cpuP50: c.p50, cpuP95: c.p95, scale: this.scale, renderW: this.renderW, renderH: this.renderH,
+            ...s, cpuP50: c.p50, cpuP95: c.p95, gpuP50: sm.gpuP50Ms, bound: boundBy(sm), scale: this.scale, renderW: this.renderW, renderH: this.renderH,
             readyMs: this.readyMs, fallback: this.wd.tripped, frames: this.frames, ...this.facts,
         };
     }
@@ -131,7 +142,7 @@ export class PerfMonitor {
         const f = (x: number, d = 1) => x.toFixed(d);
         this.text.textContent = [
             `${f(s.fps, 0)} fps   p50 ${f(s.p50)}  p95 ${f(s.p95)}  max ${f(s.max)} ms`,
-            `cpu p50 ${f(s.cpuP50, 2)}  p95 ${f(s.cpuP95, 2)} ms`,
+            `cpu p50 ${f(s.cpuP50, 2)}  p95 ${f(s.cpuP95, 2)} ms   gpu ${s.gpuP50 === null ? 'n/a' : f(s.gpuP50, 2)}  ${s.bound}-bound`,
             `${s.tier}  dpr ${f(s.dpr)} (canvas ${f(s.canvasDpr)})  scale ${f(s.scale, 2)}  ${s.renderW}x${s.renderH}`,
             `ready ${s.readyMs === null ? '-' : f(s.readyMs, 0) + ' ms'}  frames ${s.frames}${s.fallback ? '  FALLBACK' : ''}`,
             s.renderer,

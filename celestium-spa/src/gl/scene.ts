@@ -15,6 +15,7 @@ import type { GlCtx } from './core/context';
 import { freeTarget, makeTarget } from './core/fbo';
 import type { Target } from './core/fbo';
 import { createProgram } from './core/program';
+import { GpuTimer } from './core/timer';
 import type { Prog } from './core/program';
 import { solidTexture } from './core/textures';
 import type { MapName } from './assets';
@@ -63,6 +64,7 @@ export class Scene {
     private readonly hdr: boolean;
     private readonly p = {} as Record<Slot, Prog>;
     private readonly empty: WebGLVertexArrayObject;
+    private readonly gpu: GpuTimer;
     private starVao: WebGLVertexArrayObject | null = null;
     private starCount = 0;
     private faintVao: WebGLVertexArrayObject | null = null;
@@ -84,6 +86,7 @@ export class Scene {
         this.gl = ctx.gl;
         this.tier = tier;
         this.hdr = ctx.caps.floatTarget;
+        this.gpu = new GpuTimer(ctx.gl);
         const gl = this.gl;
         this.p.sky = createProgram(gl, 'sky', FULLSCREEN_VS, SKY_FS);
         this.p.stars = createProgram(gl, 'stars', STARS_VS, STARS_FS);
@@ -192,6 +195,9 @@ export class Scene {
         return { ring, moon };
     }
 
+    // GPU milliseconds per frame (newest finished measurement), or null when the browser has no timer.
+    gpuMs(): number | null { return this.gpu.last; }
+
     get renderSize(): { w: number; h: number } {
         return { w: this.target?.w ?? 0, h: this.target?.h ?? 0 };
     }
@@ -216,6 +222,8 @@ export class Scene {
         const gl = this.gl;
         const t = this.target;
         if (!t) return;
+        this.gpu.poll();
+        this.gpu.begin();
         const dpr = this.canvasW / s.cssW;
         const px = dpr * this.scale;                              // render-target pixels per CSS pixel
         const tanHalf = Math.tan((s.fovYDeg * Math.PI) / 360);
@@ -404,6 +412,7 @@ export class Scene {
         gl.uniform1f(c.loc('uRadius'), s.rz * dpr);
         gl.uniform1f(c.loc('uExposure'), EXPOSURE);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
+        this.gpu.end();
     }
 
     dispose(): void {
@@ -413,6 +422,7 @@ export class Scene {
         if (this.target) freeTarget(gl, this.target);
         if (this.bloomA) freeTarget(gl, this.bloomA);
         if (this.bloomB) freeTarget(gl, this.bloomB);
+        this.gpu.dispose();
         gl.deleteBuffer(this.maskBuf);
         gl.deleteVertexArray(this.ringVao);
         if (this.starVao) gl.deleteVertexArray(this.starVao);

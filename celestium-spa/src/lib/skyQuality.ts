@@ -37,7 +37,21 @@ export function pickTier(d: DeviceInfo): Tier {
 // ---- dynamic resolution scaling -------------------------------------------------------------
 // rAF intervals cannot show GPU headroom (they sit at the vsync interval), so the controller
 // only drops when frames are late and probes back up slowly while they are on time.
+//
+// Lowering the resolution only helps when the pixels are what make the frames late. When JavaScript is the bottleneck
+// (a slow CPU, or a phone under thermal throttling) fewer pixels change nothing and just look worse, so the controller
+// first asks which side holds the frame rate up. It knows the page's own draw time and, where the browser offers a
+// timer (EXT_disjoint_timer_query_webgl2), the GPU's: the slower of the two sets the pace. Neither is the whole frame:
+// the interval snaps to the vsync (33 ms for 18 ms of work) and the browser's own compositing, which grows with the
+// canvas, is in neither number. So when neither fills a good part of the interval, what is left is presentation and
+// the pixels are blamed; only when JavaScript clearly is the slower stage does the controller hold.
 export interface DrsState { scale: number; sinceChangeMs: number }
+
+export interface DrsSample {
+    p50Ms: number;                 // median frame interval over the window
+    cpuP50Ms: number;              // median time in the page's draw code per frame
+    gpuP50Ms: number | null;       // median GPU time per frame, null when the browser has no timer
+}
 
 export const DRS_CFG = {
     targetMs: 18,            // a bit over one 60 Hz frame
@@ -47,20 +61,32 @@ export const DRS_CFG = {
     up: 0.05,
     upCooldownMs: 4000,
     downCooldownMs: 1000,
+    fillShare: 0.3,          // a stage that takes this share of the interval is a bottleneck candidate (draw() is only part of the main thread's work, so already a lot)
 };
+
+export type Bound = 'cpu' | 'gpu';
+
+// Without a timer the GPU's time is unknown and counts as zero: JavaScript is blamed when it fills its share, the pixels otherwise.
+export function boundBy(s: DrsSample): Bound {
+    const gpu = s.gpuP50Ms ?? 0;
+    if (Math.max(s.cpuP50Ms, gpu) < DRS_CFG.fillShare * s.p50Ms) return 'gpu';
+    return s.cpuP50Ms > gpu ? 'cpu' : 'gpu';
+}
 
 const round2 = (x: number) => Math.round(x * 100) / 100;
 
 export const initialDrs = (): DrsState => ({ scale: DRS_CFG.max, sinceChangeMs: DRS_CFG.upCooldownMs });
 
-// Call once per evaluation window with the window's median frame time and its length.
-export function stepDrs(s: DrsState, p50Ms: number, dtMs: number): DrsState {
+// Call once per evaluation window with the window's numbers and its length.
+export function stepDrs(s: DrsState, sample: DrsSample, dtMs: number): DrsState {
     const c = DRS_CFG;
     const since = s.sinceChangeMs + dtMs;
-    if (p50Ms > c.targetMs && s.scale > c.min && since >= c.downCooldownMs) {
+    const bound = boundBy(sample);
+    if (sample.p50Ms > c.targetMs && bound === 'gpu' && s.scale > c.min && since >= c.downCooldownMs) {
         return { scale: Math.max(c.min, round2(s.scale - c.down)), sinceChangeMs: 0 };
     }
-    if (p50Ms <= c.targetMs * 0.95 && s.scale < c.max && since >= c.upCooldownMs) {
+    // creeping back up: when frames are comfortably fast, or when the pixels were never the problem (the CPU is)
+    if ((sample.p50Ms <= c.targetMs * 0.95 || bound === 'cpu') && s.scale < c.max && since >= c.upCooldownMs) {
         return { scale: Math.min(c.max, round2(s.scale + c.up)), sinceChangeMs: 0 };
     }
     return { scale: s.scale, sinceChangeMs: since };

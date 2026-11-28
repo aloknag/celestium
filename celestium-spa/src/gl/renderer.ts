@@ -545,7 +545,7 @@ class Renderer implements GlHandle {
         });
         this.labels.setTitle(ig ? ig.parts.title : 0);
         this.publishBodies(s);
-        const act = this.perf.frame(frame.dtMs, performance.now() - t0, performance.now());
+        const act = this.perf.frame(frame.dtMs, performance.now() - t0, performance.now(), this.scene.gpuMs());
         if (act.scale !== undefined) { this.renderScale = act.scale; this.applySize(); }
         if (act.fallback) this.o.onFallback('slower than 20 fps for 5 s');
         this.perf.paint(performance.now());
