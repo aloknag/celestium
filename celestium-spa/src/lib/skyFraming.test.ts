@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { project } from './mat4';
 import { buildView, cameraPose } from './skyCamera';
 import {
@@ -6,6 +6,9 @@ import {
 } from './skyFraming';
 import { overlayClass, overlayRects, pointInRects } from './skyOverlayModel';
 import { mat3Identity } from './vec';
+
+// These solve the framing for seven layouts at many tilts: seconds of work, so not left to the 5 s default on a busy machine.
+vi.setConfig({ testTimeout: 30000 });
 
 const RAD = Math.PI / 180;
 const DESKTOP: Array<[number, number]> = [[768, 1024], [1280, 800], [1366, 768], [1920, 1080]];
@@ -146,7 +149,7 @@ describe('framingSmooth: whole-degree solutions interpolated, so a drag or a swa
                 prev = f;
             }
         }
-    }, 30000);   // seven layouts x 1,440 steps solve every whole degree once: slow when the machine is busy, so not left to the 5 s default
+    });
 
     it('clamps to the tilt range', () => {
         expect(framingSmooth(1280, 800, 5).ppu).toBeCloseTo(framing(1280, 800, 18).ppu, 9);
