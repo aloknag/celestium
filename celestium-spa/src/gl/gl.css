@@ -1,0 +1,4 @@
+/* The utilities the GPU landing's own components use (labels, Menu rows, perf box). Imported by the lazy chunk's
+   entry, so Vite ships it as an async stylesheet: visitors without ?gl=1 never download it. */
+@config "../../tailwind.gl.config.cjs";
+@tailwind utilities;

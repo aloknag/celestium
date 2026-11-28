@@ -34,6 +34,7 @@ export interface LabelView {
 export interface LabelInfo { name: string; cx: number; cy: number; w: number; h: number; visible: boolean }
 
 export class Labels {
+    private readonly wrap: HTMLDivElement;       // carries .gl-root: the scope of the GPU landing's stylesheet
     private readonly root: HTMLDivElement;
     private readonly els: HTMLSpanElement[] = [];
     private sunName = '';
@@ -48,7 +49,10 @@ export class Labels {
     // labels are positioned on the unit ring (sectorLabels(1, 0)); update() scales them to the real one.
     constructor(host: HTMLElement, labels: SectorLabel[]) {
         this.labels = labels;
+        this.wrap = document.createElement('div');
+        this.wrap.className = 'gl-root';
         this.root = document.createElement('div');
+        this.wrap.appendChild(this.root);
         this.root.setAttribute('aria-hidden', 'true');
         this.root.className = 'pointer-events-none absolute inset-0 z-[5] overflow-hidden';
         this.root.dataset.gl = 'labels';
@@ -75,7 +79,7 @@ export class Labels {
             this.shown.push(0);
             this.size.push([l.name.length * 6.6, 11]);
         }
-        host.appendChild(this.root);
+        host.appendChild(this.wrap);
     }
 
     // The ignition title card: p runs 0..1..0 (rise, hold, fall).
@@ -141,6 +145,6 @@ export class Labels {
     }
 
     dispose(): void {
-        this.root.remove();
+        this.wrap.remove();
     }
 }

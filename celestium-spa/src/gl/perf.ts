@@ -101,6 +101,8 @@ export class PerfMonitor {
     mount(host: HTMLElement): () => void {
         const w = window as unknown as { __celestium?: unknown };
         w.__celestium = { perf: () => this.snapshot(), reset: () => this.reset() };
+        const wrap = document.createElement('div');       // .gl-root scopes the GPU landing's stylesheet
+        wrap.className = 'gl-root';
         const box = document.createElement('div');
         box.className = 'pointer-events-auto absolute bottom-24 right-3 z-30 rounded border border-[rgba(190,205,255,0.18)] bg-[rgba(8,11,22,0.78)] p-2 font-sky-mono text-[10px] leading-snug text-night-text';
         box.dataset.sky = 'perf';
@@ -115,9 +117,10 @@ export class PerfMonitor {
             navigator.clipboard?.writeText(json).catch(() => { window.prompt('Copy the numbers', json); });
         });
         box.append(text, button);
-        host.appendChild(box);
+        wrap.appendChild(box);
+        host.appendChild(wrap);
         this.text = text;
-        return () => { box.remove(); this.text = null; };                   // window.__celestium stays: after a fallback it still tells the probe why
+        return () => { wrap.remove(); this.text = null; };                   // window.__celestium stays: after a fallback it still tells the probe why
     }
 
     // Cheap enough to call every frame: it only touches the DOM four times a second.
