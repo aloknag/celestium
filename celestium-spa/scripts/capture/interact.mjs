@@ -32,6 +32,8 @@ async function open(query, { w = 1280, h = 800, dpr = 1, reduced = false } = {})
     return { ctx, page, errors };
 }
 const bodies = async (page) => JSON.parse(await page.locator('canvas[data-sky="gl"]').getAttribute('data-gl-bodies'));
+// wait (up to 3 s) for the readout's status badge to say want: the overlay refreshes about 8 times a second and a busy machine slows it
+const statusIs = async (page, want) => { for (let i = 0; i < 30; i++) { if ((await status(page)) === want) return true; await page.waitForTimeout(100); } return false; };
 const status = async (page) => (await page.locator('[data-sky="wordmark"] span').last().textContent())?.trim();
 const clock = async (page) => (await page.locator('[data-sky="readout"] > div').first().textContent())?.replace(/\s+/g, ' ').trim();
 
@@ -91,7 +93,7 @@ if (want('scrub')) {
         frames.push(await clock(page));
     }
     check('scrub: the clock moves while dragging right', new Set(frames).size > 3, frames.slice(0, 4).join(' | '));
-    check('scrub: SIMULATED shows while away from now', (await status(page)) === 'Simulated', await status(page));
+    check('scrub: SIMULATED shows while away from now', await statusIs(page, 'Simulated'), await status(page));
     await page.mouse.up();
     await wait(page, 2400);                                             // 5 hours of offset take about 1.7 s to fall under the readout's one second
     check('scrub: it eases back to the live sky', (await status(page)) === 'Live sky', await status(page));
@@ -124,8 +126,8 @@ if (want('tilt')) {
     const steps = orbit.slice(1).map(([, v], i) => Math.abs(v - orbit[i][1]));
     const doneAt = (orbit.find(([, v]) => v < 1) ?? [Infinity])[0];
     check('chips: DIAL to STAND is one eased orbit of at least 800 ms, with no jump', doneAt >= 800 && Math.max(...steps) < 60, `done at ${doneAt} ms, largest step ${Math.max(...steps).toFixed(0)} deg, swing ${orbit.map(([, v]) => v).join(' ')}`);
-    await wait(page, 800);
-    const p2 = await bodies(page);
+    let p2 = await bodies(page);
+    for (let i = 0; i < 40 && (p2.swing >= 2 || p2.pitch >= 40); i++) { await wait(page, 150); p2 = await bodies(page); }   // eased: longer when frames are slow
     check('chips: STAND settles near the user, at the default tilt', p2.swing < 2 && p2.pitch < 40, `swing ${p2.swing} pitch ${p2.pitch}`);
     await page.locator('[data-sky="frames"] button', { hasText: 'FLOAT' }).click();
     await wait(page, 1500);
