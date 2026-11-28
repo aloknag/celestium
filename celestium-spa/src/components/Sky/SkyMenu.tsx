@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { FocusEvent, KeyboardEvent, ReactElement } from 'react';
+import type { FocusEvent, KeyboardEvent, ReactElement, ReactNode } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { Link } from 'react-router-dom';
 
@@ -12,7 +12,7 @@ const FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outli
 
 // Top-right disclosure menu: a button that reveals the way onward to the HUD and the manifesto.
 // Closes on Escape, on a press outside, when focus leaves, or when an item is picked.
-export function SkyMenu(): ReactElement {
+export function SkyMenu({ extra }: { extra?: ReactNode }): ReactElement {
     const [open, setOpen] = useState(false);
     const rootRef = useRef<HTMLDivElement>(null);
     const buttonRef = useRef<HTMLButtonElement>(null);
@@ -52,8 +52,8 @@ export function SkyMenu(): ReactElement {
             }
             return;
         }
-        const links = Array.from(rootRef.current?.querySelectorAll('a') ?? []);
-        const i = links.indexOf(document.activeElement as HTMLAnchorElement);
+        const links = Array.from(rootRef.current?.querySelectorAll<HTMLElement>('a, [data-menu-item]') ?? []);
+        const i = links.indexOf(document.activeElement as HTMLElement);
         const down = e.key === 'ArrowDown';
         const next = i === -1 ? (down ? 0 : links.length - 1) : (i + (down ? 1 : -1) + links.length) % links.length;
         e.preventDefault();
@@ -69,6 +69,7 @@ export function SkyMenu(): ReactElement {
         <div ref={rootRef} className="pointer-events-auto relative" onKeyDown={onKeyDown} onBlur={onBlur}>
             <button
                 ref={buttonRef}
+                data-sky="menu-button"
                 type="button"
                 aria-expanded={open}
                 aria-controls={open ? 'sky-menu' : undefined}
@@ -92,7 +93,7 @@ export function SkyMenu(): ReactElement {
                     initial={reduced ? false : { opacity: 0, y: -4 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: reduced ? 0 : 0.16, ease: 'easeOut' }}
-                    className="absolute right-0 top-[calc(100%+8px)] z-20 m-0 min-w-[236px] list-none rounded-2xl border border-[rgba(190,205,255,0.18)] bg-[rgba(9,13,26,0.88)] p-1.5 shadow-[0_18px_40px_rgba(0,0,0,0.5)] backdrop-blur-[14px]"
+                    className={`absolute right-0 top-[calc(100%+8px)] z-20 m-0 min-w-[236px] list-none rounded-2xl border border-[rgba(190,205,255,0.18)] bg-[rgba(9,13,26,0.88)] p-1.5 shadow-[0_18px_40px_rgba(0,0,0,0.5)] backdrop-blur-[14px]${extra ? ' max-h-[calc(100dvh-84px)] overflow-y-auto overscroll-contain' : ''}`}
                 >
                     {ITEMS.map((item, i) => (
                         <li key={item.to} className={i > 0 ? 'border-t border-[rgba(190,205,255,0.1)]' : ''}>
@@ -106,6 +107,7 @@ export function SkyMenu(): ReactElement {
                             </Link>
                         </li>
                     ))}
+                    {extra}
                 </motion.ul>
             )}
         </div>

@@ -1,7 +1,7 @@
 // Interaction checks for the GPU landing, driven through Edge with real pointer events, plus the frames for the
 // evidence sheets: scrub (8 frames while dragging the Earth, then the snap back), tilt (the Dial-to-Stand orbit),
 // the ignition (a frame every 350 ms), the frame chips, double-tap reset, reduced motion.
-//   node scripts/capture/interact.mjs [--base http://localhost:5199] [--out ../docs/capture/t6]
+//   node scripts/capture/interact.mjs [--base http://localhost:5199] [--out ../docs/capture/t6] [--only ignition,scrub,tilt,frozen,menu,keys,tour,reduced]
 // Prints PASS / FAIL per check and exits 1 if any failed. Stills go to the out folder (gitignored).
 import { chromium } from 'playwright-core';
 import path from 'node:path';
@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url';
 
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : d; };
 const BASE = arg('--base', 'http://localhost:5199');
+const ONLY = arg('--only', null);
+const want = (k) => !ONLY || ONLY.split(',').includes(k);
 const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), arg('--out', '../../../docs/capture/t6'));
 mkdirSync(OUT, { recursive: true });
 
@@ -25,7 +27,7 @@ async function open(query, { w = 1280, h = 800, dpr = 1, reduced = false } = {})
     const errors = [];
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
     page.on('pageerror', (e) => errors.push(e.message));
-    await page.goto(`${BASE}/?gl=1&${query}`, { waitUntil: 'load' });
+    await page.goto(`${BASE}/?gl=1&${/(^|&)tour=/.test(query) ? '' : 'tour=0&'}${query}`, { waitUntil: 'load' });   // the auto tour is checked on its own below
     await page.waitForSelector('canvas[data-gl-ready="1"]', { timeout: 60000 });
     return { ctx, page, errors };
 }
@@ -40,7 +42,7 @@ async function maxTitle(page, ms) {
     for (let t = 0; t < ms; t += 100) { max = Math.max(max, await titleOpacity(page)); await page.waitForTimeout(100); }
     return max;
 }
-{
+if (want('ignition')) {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
     const page = await ctx.newPage();
     const errors = [];
@@ -73,7 +75,7 @@ async function maxTitle(page, ms) {
 }
 
 // ---- scrub ---------------------------------------------------------------------------------------------
-{
+if (want('scrub')) {
     const { ctx, page, errors } = await open('intro=0');
     await wait(page, 1500);
     const b = await bodies(page);
@@ -99,7 +101,7 @@ async function maxTitle(page, ms) {
 }
 
 // ---- tilt, chips, reset ------------------------------------------------------------------------------------
-{
+if (want('tilt')) {
     const { ctx, page } = await open('intro=0&t=2026-11-27T16:30:00Z&cap=1');
     await wait(page, 1500);
     const p0 = (await bodies(page)).pitch;
@@ -141,7 +143,7 @@ async function maxTitle(page, ms) {
 }
 
 // ---- frozen modes: the Earth does not strobe ---------------------------------------------------------------
-{
+if (want('frozen')) {
     const { ctx, page } = await open('intro=0');
     await wait(page, 1200);
     const year = page.locator('[data-sky="controls"] button', { hasText: 'YEAR' });
@@ -155,8 +157,75 @@ async function maxTitle(page, ms) {
     await ctx.close();
 }
 
+// ---- Menu: Earth, Physical or Mirrored (A10) -------------------------------------------------------------------
+const clockSeconds = (text) => { const m = /(\d+):(\d+):(\d+)\s*(AM|PM)/.exec(text ?? ''); return m ? ((+m[1] % 12) + (m[4] === 'PM' ? 12 : 0)) * 3600 + +m[2] * 60 + +m[3] : NaN; };
+const signedDelta = (a, b) => ((b - a + 43200 + 86400) % 86400) - 43200;       // later is positive, within +-12 h
+const radio = (page, name) => page.getByRole('radio', { name });
+if (want('menu')) {
+    const { ctx, page, errors } = await open('intro=0&cap=1&t=2026-11-27T16:30:00Z', { reduced: true });   // reduced motion: no sway, so positions can be compared
+    await wait(page, 1500);
+    const before = await bodies(page);
+    check('menu: nothing stored, so the Earth starts physical', before.mirror === 0);
+    await page.locator('[data-sky="menu-button"]').click();
+    check('menu: the Earth row offers Physical and Mirrored, Physical checked', (await radio(page, 'Physical').getAttribute('aria-checked')) === 'true' && (await radio(page, 'Mirrored').getAttribute('aria-checked')) === 'false');
+    // drag direction in the physical picture: right is later
+    let c0 = clockSeconds(await clock(page));
+    await page.keyboard.press('Escape');
+    await page.mouse.move(before.earth.x, before.earth.y); await page.mouse.down(); await page.mouse.move(before.earth.x + 90, before.earth.y, { steps: 8 }); await wait(page, 200);
+    const physicalDelta = signedDelta(c0, clockSeconds(await clock(page)));
+    await page.mouse.up(); await wait(page, 2400);
+    check('menu: physical, dragging the Earth to the right turns time later', physicalDelta > 0, `${physicalDelta} s`);
+    await page.locator('[data-sky="menu-button"]').click();
+    await radio(page, 'Mirrored').click();
+    await wait(page, 700);
+    const after = await bodies(page);
+    const mirroredAbout = (a, b) => Math.abs(a + b - 2 * after.ring.cx) < 3;
+    check('menu: Mirrored takes effect live, no reload, and checks the radio', after.mirror === 1 && (await radio(page, 'Mirrored').getAttribute('aria-checked')) === 'true');
+    check('menu: mirrored, the Moon and the pin are the physical picture flipped about the dial centre; the Earth stays put', mirroredAbout(before.moon.x, after.moon.x) && mirroredAbout(before.pin.x, after.pin.x) && Math.abs(before.earth.x - after.earth.x) < 2 && Math.abs(before.moon.y - after.moon.y) < 3,
+        `moon ${before.moon.x} to ${after.moon.x}, pin ${before.pin.x} to ${after.pin.x}, centre ${after.ring.cx}`);
+    c0 = clockSeconds(await clock(page));
+    await page.keyboard.press('Escape');
+    await page.mouse.move(after.earth.x, after.earth.y); await page.mouse.down(); await page.mouse.move(after.earth.x + 90, after.earth.y, { steps: 8 }); await wait(page, 200);
+    const mirroredDelta = signedDelta(c0, clockSeconds(await clock(page)));
+    await page.mouse.up(); await wait(page, 2400);
+    check('menu: mirrored, dragging the Earth to the right turns time earlier (the surface moves the other way on screen)', mirroredDelta < 0, `${mirroredDelta} s`);
+    const sun = after.sun, rects = after.rects;
+    check('menu: mirrored, the Sun glow is clear of the overlay text', !rects.some((r) => Math.hypot(Math.max(r.x0 - sun.x, 0, sun.x - r.x1), Math.max(r.y0 - sun.y, 0, sun.y - r.y1)) < sun.glow * 0.6), `sun ${sun.x},${sun.y}`);
+    await page.screenshot({ path: path.join(OUT, 'mirrored.png') });
+    // remembered across a reload, and the URL wins over what is remembered
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForSelector('canvas[data-gl-ready="1"]', { timeout: 60000 }); await wait(page, 800);
+    check('menu: the choice is remembered across a reload', (await bodies(page)).mirror === 1);
+    const stored = await page.evaluate(() => localStorage.getItem('celestium.gl.settings.v1'));
+    check('menu: it is stored under one key as JSON, and only what was changed', stored === '{"mirror":true}', stored ?? '');
+    await page.goto(`${BASE}/?gl=1&intro=0&cap=1&t=2026-11-27T16:30:00Z&hand=physical&tour=0`, { waitUntil: 'load' });
+    await page.waitForSelector('canvas[data-gl-ready="1"]', { timeout: 60000 }); await wait(page, 800);
+    check('menu: ?hand=physical wins over a stored Mirrored', (await bodies(page)).mirror === 0);
+    check('menu: and does not overwrite what is stored', /"mirror":true/.test((await page.evaluate(() => localStorage.getItem('celestium.gl.settings.v1'))) ?? ''));
+    check('menu: no console errors', errors.length === 0, errors.join(' | '));
+    await ctx.close();
+}
+if (want('menu')) {
+    const { ctx, page, errors } = await open('intro=0&hand=mirror', { reduced: true });                  // ?hand=mirror sets the starting value
+    await wait(page, 1000);
+    check('menu: ?hand=mirror starts mirrored, with nothing stored', (await bodies(page)).mirror === 1 && (await page.evaluate(() => localStorage.getItem('celestium.gl.settings.v1'))) === null);
+    // a browser that blocks storage: the page still works and the setting still changes
+    const blockedCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await blockedCtx.addInitScript(() => { Object.defineProperty(window, 'localStorage', { get() { throw new Error('SecurityError'); } }); });
+    const bp = await blockedCtx.newPage(); const berrors = [];
+    bp.on('pageerror', (e) => berrors.push(e.message));
+    await bp.goto(`${BASE}/?gl=1&intro=0&tour=0`, { waitUntil: 'load' });
+    await bp.waitForSelector('canvas[data-gl-ready="1"]', { timeout: 60000 });
+    await bp.locator('[data-sky="menu-button"]').click();
+    await radio(bp, 'Mirrored').click(); await bp.waitForTimeout(500);
+    check('menu: with storage blocked the page works and the setting still switches live', (await bodies(bp)).mirror === 1 && berrors.length === 0, berrors.join(' | '));
+    await blockedCtx.close();
+    check('menu: no console errors (URL start)', errors.length === 0, errors.join(' | '));
+    await ctx.close();
+}
+
 // ---- reduced motion ------------------------------------------------------------------------------------------
-{
+if (want('reduced')) {
     const { ctx, page, errors } = await open('', { reduced: true });
     await wait(page, 1200);
     const a = (await bodies(page)).pitch; await wait(page, 1500); const b = (await bodies(page)).pitch;

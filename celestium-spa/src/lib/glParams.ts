@@ -18,7 +18,9 @@ export interface GlParams {
     capture: boolean;                       // ?cap=1: with ?t=, read as live (no SIMULATED badge) for stills and video
     standSide: 'auto' | 'near' | 'far';     // ?stand=: auto = near the user below the Dial, far in it; near / far force a side
     faint: boolean;                         // ?faint=0 leaves out the decorative faint stars (to see the sky without them)
-    handedness: Handedness;                 // ?hand=mirror
+    hand: Handedness | null;                // ?hand=mirror|physical: starts the Menu's Earth setting; null = not in the URL, so the stored value decides
+    tour: boolean | null;                   // ?tour=0|1: forces the auto tour off or on; null = the Menu setting decides
+    frameSet: boolean;                      // the URL chose a frame (?frame=float|stand|dial): that pins the view and turns the tour off
 }
 
 // D4: Paris until M1 brings an approximate location.
@@ -38,7 +40,7 @@ const inRange = (v: number | null, lo: number, hi: number, fallback: number): nu
 
 const OFF: GlParams = {
     enabled: false, tier: null, frame: 'float', pitchDeg: null, lat: DEFAULT_LAT, lon: DEFAULT_LON,
-    fixedMs: null, perf: false, intro: 'auto', grid: false, capture: false, standSide: 'auto', faint: true, handedness: 'physical',
+    fixedMs: null, perf: false, intro: 'auto', grid: false, capture: false, standSide: 'auto', faint: true, hand: null, tour: null, frameSet: false,
 };
 
 // Without gl=1 every other switch is ignored: the default landing must not change for any URL.
@@ -69,6 +71,8 @@ export function parseGlParams(search: string): GlParams {
         capture: q.get('cap') === '1',
         faint: q.get('faint') !== '0',
         standSide: q.get('stand') === 'near' ? 'near' : q.get('stand') === 'far' ? 'far' : 'auto',
-        handedness: q.get('hand') === 'mirror' ? 'mirror' : 'physical',
+        hand: q.get('hand') === 'mirror' || q.get('hand') === 'physical' ? (q.get('hand') as Handedness) : null,
+        tour: q.get('tour') === '0' ? false : q.get('tour') === '1' ? true : null,
+        frameSet: frame === 'float' || frame === 'stand' || frame === 'dial',
     };
 }

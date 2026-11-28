@@ -87,13 +87,27 @@ describe('parseGlParams', () => {
         expect(parseGlParams('?gl=1&grid=1').grid).toBe(true);
     });
 
-    it('perf, intro and handedness switches', () => {
+    it('perf, intro and hand switches', () => {
         const d = parseGlParams('?gl=1');
-        expect([d.perf, d.intro, d.handedness]).toEqual([false, 'auto', 'physical']);
+        expect([d.perf, d.intro, d.hand]).toEqual([false, 'auto', null]);     // null: not in the URL, so the stored Menu setting decides
         expect(parseGlParams('?gl=1&perf=1').perf).toBe(true);
         expect(parseGlParams('?gl=1&intro=1').intro).toBe('always');
         expect(parseGlParams('?gl=1&intro=0').intro).toBe('never');
-        expect(parseGlParams('?gl=1&hand=mirror').handedness).toBe('mirror');
-        expect(parseGlParams('?gl=1&hand=left').handedness).toBe('physical');
+        expect(parseGlParams('?gl=1&hand=mirror').hand).toBe('mirror');
+        expect(parseGlParams('?gl=1&hand=physical').hand).toBe('physical');
+        expect(parseGlParams('?gl=1&hand=left').hand).toBeNull();
+    });
+
+    it('tour=0 and tour=1 force the auto tour off and on; any other value leaves it to the setting', () => {
+        expect(parseGlParams('?gl=1').tour).toBeNull();
+        expect(parseGlParams('?gl=1&tour=0').tour).toBe(false);
+        expect(parseGlParams('?gl=1&tour=1').tour).toBe(true);
+        expect(parseGlParams('?gl=1&tour=2').tour).toBeNull();
+    });
+
+    it('frameSet says whether the URL chose a frame, which pins the view', () => {
+        expect(parseGlParams('?gl=1').frameSet).toBe(false);
+        for (const f of ['float', 'stand', 'dial']) expect(parseGlParams(`?gl=1&frame=${f}`).frameSet).toBe(true);
+        expect(parseGlParams('?gl=1&frame=sideways').frameSet).toBe(false);
     });
 });

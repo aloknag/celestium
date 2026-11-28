@@ -14,6 +14,8 @@ import type { Rect } from '../lib/skyOverlayModel';
 import { earthOrientation, eqjToScene, galacticToScene, geoToEarthFixed, moonState, MOON_EARTH_RATIO, sunDirection } from '../lib/skyGl';
 import { INTRO_MS, introClock, introParts, labelProgress, markIgnited, readIgnited, shouldPlayIntro } from '../lib/skyIntro';
 import type { IntroParts } from '../lib/skyIntro';
+import { readSettings, rememberSetting, resolveSettings } from '../lib/glSettings';
+import type { GlSettings } from '../lib/glSettings';
 import { pickTarget } from '../lib/skyPick';
 import { dragBy, grab, initialScrub, isScrubbed, pxToMs, release, stepScrub } from '../lib/skyScrub';
 import type { ScrubState } from '../lib/skyScrub';
@@ -53,6 +55,10 @@ export interface GlHandle extends SkyRenderer {
     isScrubbed(): boolean;                   // the clock shows a time the user turned to: SIMULATED
     frame(): FrameMode;                      // which frame the camera is heading for
     setFrame(f: FrameMode): void;
+    // The Menu's settings (Earth: Physical or Mirrored, Auto tour): live, remembered, and observable by the Menu.
+    readonly getSettings: () => GlSettings;
+    setSetting<K extends keyof GlSettings>(key: K, value: GlSettings[K]): void;
+    readonly subscribe: (listener: () => void) => () => void;
 }
 
 const READY_TIMEOUT_MS = 6000;
@@ -84,6 +90,10 @@ class Renderer implements GlHandle {
     private dpr = 1;
     private renderScale = 1;
     private heading: Heading | null = null;             // chosen once per size: the Float camera is inertial
+    private headingMirror = false;                      // the mirror the heading was chosen for
+    private settings: GlSettings;
+    private readonly storage: Storage | null;
+    private readonly listeners = new Set<() => void>();
     private swing: StandSwing;
     private rects: Rect[] = [];
     private sunDim = 1;
@@ -126,6 +136,8 @@ class Renderer implements GlHandle {
         this.swing = standSwingStart(standTargetDeg(o.params.standSide, pitch));
         this.labels = new Labels(o.host, this.labelDefs);
         const storage = (() => { try { return window.localStorage; } catch { return null; } })();
+        this.storage = storage;
+        this.settings = resolveSettings(o.params, readSettings(storage));
         const mode = o.params.intro === 'auto' && (o.params.capture || o.params.fixedMs !== null) ? 'never' : o.params.intro;
         const play = shouldPlayIntro({ reduced: window.matchMedia('(prefers-reduced-motion: reduce)').matches, seenBefore: readIgnited(storage), mode });
         this.intro = { state: play ? 'wait' : 'done', start: 0, skippedAt: null };
@@ -135,7 +147,7 @@ class Renderer implements GlHandle {
             pick: (x, y) => (this.camView ? pickTarget(this.camView.view, x, y, this.cssW, this.cssH, this.camView.moonR) : 'tilt'),
             grab: () => { this.scrub = grab(this.scrub); },
             scrub: (dx, dtMs) => {
-                const sign = this.o.params.handedness === 'mirror' ? -1 : 1;   // the mirrored view turns the surface the other way on screen
+                const sign = this.settings.mirror ? -1 : 1;   // the mirrored view turns the surface the other way on screen
                 this.scrub = dragBy(this.scrub, sign * pxToMs(dx, this.camView?.ppu ?? 150), dtMs);
             },
             release: () => { this.scrub = release(this.scrub); },
@@ -235,6 +247,20 @@ class Renderer implements GlHandle {
         if (this.cam.pitchTarget >= 75 || f === 'float') this.cam.pitchTarget = Math.min(rest, 75);
     }
 
+    readonly getSettings = (): GlSettings => this.settings;
+
+    setSetting<K extends keyof GlSettings>(key: K, value: GlSettings[K]): void {
+        if (this.settings[key] === value) return;
+        this.settings = { ...this.settings, [key]: value };
+        rememberSetting(this.storage, key, value);
+        for (const l of this.listeners) l();
+    }
+
+    readonly subscribe = (listener: () => void): (() => void) => {
+        this.listeners.add(listener);
+        return () => { this.listeners.delete(listener); };
+    };
+
     resize(width: number, height: number, dpr: number): void {
         const w = Math.max(1, width), h = Math.max(1, height);
         if (w !== this.cssW || h !== this.cssH) { this.heading = null; this.fit = null; this.fitKey = ''; this.rects = overlayRects(w, h); }   // the heading depends on the layout
@@ -274,8 +300,9 @@ class Renderer implements GlHandle {
             moonDir = [moon.dir[0] * c - moon.dir[1] * sn, moon.dir[0] * sn + moon.dir[1] * c, moon.dir[2]];
         }
         const sceneToGal = mat3Transpose(galacticToScene(frame.date));
-        if (this.heading === null) {
-            this.heading = chooseFloatYaw({ sunLonDeg: frame.sky.sunLon, w, h, elevDeg: this.cam.pitchTarget, sceneToGal });
+        if (this.heading === null || this.headingMirror !== this.settings.mirror) {   // a switch of the Earth keeps the heading unless the Sun would land on the text
+            this.heading = chooseFloatYaw({ sunLonDeg: frame.sky.sunLon, w, h, elevDeg: this.cam.pitchTarget, sceneToGal, mirror: this.settings.mirror, keepYawDeg: this.heading?.yawDeg });
+            this.headingMirror = this.settings.mirror;
         }
 
         const swing = sway(frame.tSec, frame.reduced);
@@ -305,7 +332,7 @@ class Renderer implements GlHandle {
             this.fit.cy += (want.cy - this.fit.cy) * ease;
         }
         const f = framingAt(w, h, fitPitch, this.fit.ppu, this.fit.cy);
-        const view = buildView(f, pose, w, h, this.o.params.handedness === 'mirror');
+        const view = buildView(f, pose, w, h, this.settings.mirror);
         const R = f.ringRadius;
         const sunPos: Vec3 = [sunDir[0] * R, sunDir[1] * R, sunDir[2] * R];
         const moonPos: Vec3 = [moonDir[0] * f.moonRingRadius, moonDir[1] * f.moonRingRadius, moonDir[2] * f.moonRingRadius];
@@ -362,7 +389,7 @@ class Renderer implements GlHandle {
         const r1 = (x: number) => Math.round(x * 10) / 10;
         const r5 = (x: number) => Math.round(x * 1e5) / 1e5;
         this.o.canvas.dataset.glBodies = JSON.stringify({
-            w: this.cssW, h: this.cssH,
+            w: this.cssW, h: this.cssH, mirror: this.settings.mirror ? 1 : 0,
             earth: { x: r1(e.x), y: r1(e.y), r: r1(ppu(s.dist)) },
             moon: { x: r1(m.x), y: r1(m.y), r: r1(ppu(dm) * s.moonRadius) },
             pin: { x: r1(pin.x), y: r1(pin.y), v: pinSeen ? 1 : 0 },

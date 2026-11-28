@@ -25,6 +25,8 @@ export interface HeadingInput {
     h: number;
     elevDeg?: number;
     sceneToGal: Mat3;            // transpose of skyGl.galacticToScene(date)
+    mirror?: boolean;            // the projection is mirrored (Menu: Earth, Mirrored)
+    keepYawDeg?: number;         // the current heading: kept as is while it still passes the rules above
 }
 
 export interface Heading {
@@ -52,28 +54,39 @@ export function chooseFloatYaw(i: HeadingInput): Heading {
     const f = framingOnce(i.w, i.h, elev);
     const fPx = f.distance * f.ppu;
     const rects = overlayRects(i.w, i.h);
-    let best: (Heading & { score: number }) | null = null;
-    let fallback: Heading | null = null;
-
-    for (let yaw = 0; yaw < 360; yaw += 5) {
-        const az = wrap(i.sunLonDeg - yaw);                       // where the Sun is, seen from the camera
+    const side = i.mirror ? -1 : 1;                           // a mirrored projection flips x about the dial centre
+    const preferred = PREFERRED_AZ * side;                    // so the Sun is wanted on the other side of the camera
+    const evaluate = (yaw: number): Heading => {
+        const az = wrap(i.sunLonDeg - yaw);                   // where the Sun is, seen from the camera
         const lit = (1 + Math.cos(e) * Math.cos(az * RAD)) / 2;
         const depth = f.distance - f.ringRadius * Math.cos(az * RAD) * Math.cos(e);
-        const sx = f.cx + (fPx * f.ringRadius * Math.sin(az * RAD)) / depth;
+        const sx = f.cx + (side * fPx * f.ringRadius * Math.sin(az * RAD)) / depth;
         const sy = f.cy + (fPx * f.ringRadius * Math.cos(az * RAD) * Math.sin(e)) / depth;
         const glow = (SUN_GLOW_R * fPx) / depth;
         const onScreen = sx - glow > 4 && sx + glow < i.w - 4 && sy - glow > 4 && sy + glow < i.h - 4
             && !pointInRects(sx, sy, rects, glow);
         const look = mat3Apply(i.sceneToGal, [-Math.cos(e) * Math.cos(yaw * RAD), -Math.cos(e) * Math.sin(yaw * RAD), -Math.sin(e)]);
         const bandLat = Math.asin(Math.min(1, Math.max(-1, look[2]))) / RAD;
-        const hd: Heading = { yawDeg: yaw, sunAzDeg: az, lit, bandLatDeg: bandLat, sunOnScreen: onScreen };
-        if (Math.abs(az - PREFERRED_AZ) < 4) fallback = hd;
-        if (lit < LIT_MIN || !onScreen) continue;
-        const score = Math.abs(bandLat) + 0.01 * Math.abs(az - PREFERRED_AZ);   // the preference only breaks ties
+        return { yawDeg: yaw, sunAzDeg: az, lit, bandLatDeg: bandLat, sunOnScreen: onScreen };
+    };
+    const passes = (hd: Heading) => hd.lit >= LIT_MIN && hd.sunOnScreen;
+
+    if (i.keepYawDeg !== undefined) {                         // a heading that still works is not worth turning the sky for
+        const kept = evaluate(i.keepYawDeg);
+        if (passes(kept)) return kept;
+    }
+
+    let best: (Heading & { score: number }) | null = null;
+    let fallback: Heading | null = null;
+    for (let yaw = 0; yaw < 360; yaw += 5) {
+        const hd = evaluate(yaw);
+        if (Math.abs(hd.sunAzDeg - preferred) < 4) fallback = hd;
+        if (!passes(hd)) continue;
+        const score = Math.abs(hd.bandLatDeg) + 0.01 * Math.abs(hd.sunAzDeg - preferred);   // the preference only breaks ties
         if (best === null || score < best.score) best = { ...hd, score };
     }
     if (best) { const { score, ...hd } = best; void score; return hd; }
-    return fallback ?? { yawDeg: wrap(i.sunLonDeg - PREFERRED_AZ), sunAzDeg: PREFERRED_AZ, lit: 0.7, bandLatDeg: 90, sunOnScreen: false };
+    return fallback ?? { yawDeg: wrap(i.sunLonDeg - preferred), sunAzDeg: preferred, lit: 0.7, bandLatDeg: 90, sunOnScreen: false };
 }
 
 // Fraction of the given days on which the chosen heading puts the view axis within maxBandLatDeg of the
