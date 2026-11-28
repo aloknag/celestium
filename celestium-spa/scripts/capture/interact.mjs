@@ -423,6 +423,32 @@ if (want('moon')) {
     await north.ctx.close(); await south.ctx.close();
 }
 
+if (want('credits')) {
+    const { ctx, page, errors } = await open('intro=0');
+    await wait(page, 1200);
+    await page.locator('[data-sky="menu-button"]').click();
+    const menu = page.locator('#sky-menu');
+    await menu.getByText('Credits', { exact: true }).waitFor();                    // the GPU part of the Menu arrives from the lazy chunk
+    const text = await menu.innerText();
+    check('credits: the Menu has a Credits section naming ESO/S. Brunier, NASA and HEASARC', /credits/i.test(text) && /ESO\/S\. Brunier/.test(text) && /NASA/.test(text) && /HEASARC/.test(text), JSON.stringify(text.slice(text.search(/credits/i), text.search(/credits/i) + 400)));
+    check('credits: and says the clouds are procedural', /clouds[^\n]*procedural/i.test(text) || /procedural/i.test(text));
+    const lic = menu.locator('a[href="https://creativecommons.org/licenses/by/4.0/"]');
+    check('credits: the ESO line links to the CC BY 4.0 licence, opening safely in a new tab', (await lic.count()) === 1 && (await lic.getAttribute('rel')) === 'noopener noreferrer' && (await lic.getAttribute('target')) === '_blank' && /CC BY 4\.0/.test(await lic.innerText()));
+    const links = await menu.locator('a[href^="http"]').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
+    check('credits: it is the only outside address in the Menu', links.length === 1, links.join(', '));
+    await page.evaluate(() => document.activeElement?.blur());
+    let ring = false;                                                                     // keyboard modality: Tab to the link, as a keyboard user would
+    for (let i = 0; i < 40 && !ring; i++) {
+        await page.keyboard.press('Tab');
+        ring = await page.evaluate(() => { const a = document.activeElement; if (!a || a.getAttribute('href') !== 'https://creativecommons.org/licenses/by/4.0/') return false; const cs = getComputedStyle(a); return cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) >= 2; });
+    }
+    check('credits: the link can be reached with Tab and shows a focus ring', ring);
+    await menu.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    await page.screenshot({ path: path.join(OUT, 'menu-credits.png') });
+    check('credits: no console errors', errors.length === 0, errors.join(' | '));
+    await ctx.close();
+}
+
 // ---- reduced motion ------------------------------------------------------------------------------------------
 if (want('reduced')) {
     const { ctx, page, errors } = await open('', { reduced: true });

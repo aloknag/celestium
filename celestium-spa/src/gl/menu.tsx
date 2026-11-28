@@ -4,6 +4,7 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import type { ReactElement, RefObject } from 'react';
 import type { GlSettings, GlUiState } from '../lib/glSettings';
+import { CREDITS } from './credits';
 import type { GlHandle } from './renderer';
 
 const FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-night-sun';
@@ -106,6 +107,39 @@ function Keys(): ReactElement {
     );
 }
 
+// Who made what: ESO (CC BY 4.0, with a link to the licence), NASA, HEASARC, and a note that the clouds are procedural.
+function Credits(): ReactElement {
+    return (
+        <li className="gl-root">
+          <div className={`${RULE} px-3.5 py-3`}>
+            <p className="m-0 font-sky-mono text-[10px] uppercase tracking-[0.28em] text-night-dim">Credits</p>
+            <ul className="m-0 mt-2 list-none space-y-2 p-0 text-[13px] leading-snug text-night-dim">
+                {CREDITS.map(c => (
+                    <li key={c.assets.join()}>
+                        <span className="text-night-text">{c.what}</span>
+                        {c.by && <span>{': '}{c.by}</span>}
+                        {c.licence && (
+                            <>
+                                {', '}
+                                <a
+                                    href={c.licence.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className={`text-night-sun underline underline-offset-2 ${FOCUS}`}
+                                >
+                                    {c.licence.name}
+                                </a>
+                            </>
+                        )}
+                        {c.note && <span>{': '}{c.note}</span>}
+                    </li>
+                ))}
+            </ul>
+          </div>
+        </li>
+    );
+}
+
 const NONE: GlUiState = { mirror: false, tour: true, paused: false };      // while there is no handle (the page fell back to Canvas 2D)
 const noop = (): void => undefined;
 
@@ -126,6 +160,7 @@ export function GlMenuSection({ controlRef }: { controlRef: RefObject<GlHandle |
             <Switch label="Auto tour" checked={ui.tour} onChange={on => set('tour', on)} />
             <Switch label="Pause" hint="Space" checked={ui.paused} onChange={() => controlRef.current?.togglePause()} />
             <Keys />
+            <Credits />
         </>
     );
 }

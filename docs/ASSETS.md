@@ -8,7 +8,7 @@ party: the app serves its own copies from `public/tex/` and `public/data/`.
 Masters live in `celestium-spa/assets-src/` (gitignored, never committed). Only the compressed outputs below
 are committed: **1.0 MB in total** (limit 5 MB).
 
-| Output (committed) | Bytes | Source | Licence / terms | Credit (in-app by M1) |
+| Output (committed) | Bytes | Source | Licence / terms | Credit (shown in the app: Menu, Credits) |
 | :-- | --: | :-- | :-- | :-- |
 | `public/tex/2k/earthDay.*.webp` (2048x1024, sRGB, q90) | 339,984 | NASA Blue Marble Next Generation with topography and bathymetry, August 2004, 5400x2700 | NASA media: not copyrighted; credit requested | NASA Earth Observatory, Blue Marble Next Generation |
 | `public/tex/2k/earthLights.*.webp` (2048x1024, grey, q80) | 33,516 | NASA Black Marble 2016, 3 km composite (Suomi NPP VIIRS) | NASA media: not copyrighted; credit requested | NASA Earth Observatory, Black Marble 2016 |
@@ -27,8 +27,11 @@ Source URLs (all fetched 2026-11-27; hashes in `sources.lock.json`):
 - Milky Way: `https://cdn.eso.org/images/large/eso0932a.jpg`
 - Stars: `https://heasarc.gsfc.nasa.gov/xamin/vo/tap/sync?REQUEST=doQuery&LANG=ADQL&QUERY=SELECT hr, ra, dec, vmag, bv_color FROM bsc5p` (VOTable, binary)
 
-The exact credit wording for NASA and ESO has to be copied from each source's own page when the in-app credit
-is written (M1); the table above names the source and the party to credit, not the final sentence.
+**Every row above is credited in the app** (Menu, then Credits, with the GPU landing only), in the wording of the last
+column; `celestium-spa/src/gl/credits.ts` holds it and `src/gl/credits.test.ts` fails when `public/tex/manifest.json`
+ships an asset with no entry there. The ESO line links to the CC BY 4.0 licence; the clouds and the faintest stars are
+said to be procedural. Still open: the NASA lines are the ledger's, not yet compared with each source page's own
+credit line, which someone should do before `?gl=1` becomes the default.
 
 ## What was done to each file
 
@@ -51,8 +54,8 @@ is written (M1); the table above names the source and the party to credit, not t
 2. **Faint stars are "decorative, not catalogued".** They are not real stars; the manifest marks them
    `decorative: true`. They only fill the sky between the 9,096 real ones. They must never be labelled or used to
    point at anything.
-3. **ESO Milky Way needs its credit in the app** (CC BY 4.0): "ESO/S. Brunier". Due by M1.
-   Do not make `?gl=1` the default before it is there.
+3. **ESO Milky Way is credited in the app** (Menu, Credits): "ESO/S. Brunier", CC BY 4.0, with a link to the licence.
+   That condition for making `?gl=1` the default is met.
 4. **NASA SVS was unreachable.** The Deep Star Maps 2020 and CGI Moon Kit files under
    `https://svs.gsfc.nasa.gov/vis/a000000/...` answered HTTP 403 from the build machine (curl and Edge), so they
    were probed and not used. The four probed URLs are in `sources.mjs` (`SVS_PROBES`); if they ever answer, the
