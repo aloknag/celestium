@@ -84,8 +84,10 @@ export class Labels {
             this.root.appendChild(s);
         }
         this.title = document.createElement('div');
-        this.title.className = 'absolute inset-x-0 top-[44%] -translate-y-1/2 px-6 text-center font-sky-serif text-[clamp(18px,3.4vw,32px)] italic leading-snug tracking-wide text-night-text opacity-0 [text-shadow:0_2px_24px_rgba(0,0,0,0.85)]';
-        this.title.textContent = 'We do not watch the clock. We watch the sky.';
+        // One line from 640 px; on a phone one sentence to a line, so the break is where the sense is and the two lines
+        // are centred and of a like length (text-wrap: balance keeps any longer face or larger system font honest too).
+        this.title.className = 'absolute inset-x-0 top-[44%] -translate-y-1/2 px-6 text-center font-sky-serif text-[clamp(18px,3.4vw,32px)] italic leading-snug tracking-wide text-night-text opacity-0 [text-shadow:0_2px_24px_rgba(0,0,0,0.85)] [text-wrap:balance]';
+        this.title.innerHTML = '<span class="max-sm:block">We do not watch the clock.</span> <span class="max-sm:block">We watch the sky.</span>';
         this.root.appendChild(this.title);
         for (const l of labels) {
             const el = document.createElement('span');

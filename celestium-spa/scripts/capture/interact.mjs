@@ -1,7 +1,7 @@
 // Interaction checks for the GPU landing, driven through Edge with real pointer events, plus the frames for the
 // evidence sheets: scrub (8 frames while dragging the Earth, then the snap back), tilt (the Dial-to-Stand orbit),
 // the ignition (a frame every 350 ms), the frame chips, double-tap reset, reduced motion.
-//   node scripts/capture/interact.mjs [--base http://localhost:5199] [--out ../docs/capture/t6] [--only ignition,scrub,tilt,frozen,menu,keys,tour,moon,credits,reduced]
+//   node scripts/capture/interact.mjs [--base http://localhost:5199] [--out ../docs/capture/t6] [--only ignition,scrub,tilt,frozen,menu,keys,tour,moon,credits,title,reduced]
 // Prints PASS / FAIL per check and exits 1 if any failed. Stills go to the out folder (gitignored).
 import { chromium } from 'playwright-core';
 import path from 'node:path';
@@ -447,6 +447,42 @@ if (want('credits')) {
     await page.screenshot({ path: path.join(OUT, 'menu-credits.png') });
     check('credits: no console errors', errors.length === 0, errors.join(' | '));
     await ctx.close();
+}
+
+// ---- the title card: centred and balanced on a phone (two sentences, one to a line), one line from 640 px -------------------
+if (want('title')) {
+    for (const [w, h] of [[320, 568], [390, 844], [430, 932], [844, 390], [1280, 800]]) {
+        const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2 });
+        const page = await ctx.newPage();
+        await page.goto(`${BASE}/?gl=1&intro=1&tour=0`, { waitUntil: 'load' });
+        await page.waitForSelector('canvas[data-gl-ready="1"]', { timeout: 60000 });
+        let lines = null;
+        for (let i = 0; i < 150 && !lines; i++) {                                      // up to 12 s for the card to be fully up
+            if ((await titleOpacity(page)) > 0.97) {
+                lines = await page.evaluate(() => {
+                    const card = [...document.querySelectorAll('[data-gl="labels"] div')].find((d) => d.textContent?.startsWith('We do not watch'));
+                    return [...card.querySelectorAll('span')].map((sp) => { const r = document.createRange(); r.selectNodeContents(sp); const b = r.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom }; });
+                });
+                await page.screenshot({ path: path.join(OUT, `title-${w}x${h}.png`) });
+            } else await page.waitForTimeout(80);
+        }
+        const tag = `title ${w}x${h}`;
+        if (!lines || lines.length !== 2) { check(`${tag}: the card shows`, false, JSON.stringify(lines)); await ctx.close(); continue; }
+        const [a, b] = lines;
+        const centred = [a, b].every((x) => Math.abs((x.l + x.r) / 2 - w / 2) <= 1.5);
+        const margin = Math.min(a.l, b.l, w - a.r, w - b.r);
+        if (w < 640) {
+            const aw = a.r - a.l, bw = b.r - b.l;
+            check(`${tag}: two lines, one sentence each`, b.t >= a.b - 1, `first ${a.t.toFixed(0)}-${a.b.toFixed(0)}, second ${b.t.toFixed(0)}-${b.b.toFixed(0)}`);
+            check(`${tag}: both lines centred`, centred, `centres ${((a.l + a.r) / 2).toFixed(1)} and ${((b.l + b.r) / 2).toFixed(1)} of ${w / 2}`);
+            check(`${tag}: at least 16 px clear of each edge`, margin >= 16, `${margin.toFixed(1)} px`);
+            check(`${tag}: the lines are balanced (shorter at least half the longer)`, Math.min(aw, bw) / Math.max(aw, bw) >= 0.5, `${aw.toFixed(0)} and ${bw.toFixed(0)} px`);
+        } else {
+            check(`${tag}: one line`, Math.abs(a.t - b.t) <= 2 && b.l >= a.r - 1, `tops ${a.t.toFixed(0)} and ${b.t.toFixed(0)}`);
+            check(`${tag}: centred as a whole`, Math.abs((a.l + b.r) / 2 - w / 2) <= 1.5, `centre ${((a.l + b.r) / 2).toFixed(1)} of ${w / 2}`);
+        }
+        await ctx.close();
+    }
 }
 
 // ---- reduced motion ------------------------------------------------------------------------------------------
