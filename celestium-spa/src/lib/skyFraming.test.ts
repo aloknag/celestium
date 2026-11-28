@@ -146,7 +146,7 @@ describe('framingSmooth: whole-degree solutions interpolated, so a drag or a swa
                 prev = f;
             }
         }
-    });
+    }, 30000);   // seven layouts x 1,440 steps solve every whole degree once: slow when the machine is busy, so not left to the 5 s default
 
     it('clamps to the tilt range', () => {
         expect(framingSmooth(1280, 800, 5).ppu).toBeCloseTo(framing(1280, 800, 18).ppu, 9);
