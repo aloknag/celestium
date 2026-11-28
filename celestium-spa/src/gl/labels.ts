@@ -1,10 +1,12 @@
-// The 13 constellation names and two readability scrims, as plain DOM. Labels are positioned from the
+// The 13 constellation names, the Moon's own label (a phase glyph and its name) and two readability scrims, as plain DOM. Labels are positioned from the
 // same view-projection as the scene (so they follow it, including a mirrored projection) but their text
 // is never mirrored. Each name sits a fixed gap outside the ring along the ring's own outward normal on
 // screen, is dimmed on the far arc, and is hidden (never drawn over text) when it would collide with the
 // overlay or another name. The scrims sit under the existing overlay so the clock stays readable over the
 // Sun's bloom and the lit limb.
 import { outwardCentre, visibleLabels } from '../lib/skyLabels';
+import { glyphPath } from '../lib/skyMoonGlyph';
+import type { MoonGlyph } from '../lib/skyMoonGlyph';
 import type { LabelBox } from '../lib/skyLabels';
 import { project } from '../lib/mat4';
 import type { Mat4 } from '../lib/mat4';
@@ -17,6 +19,8 @@ const SUN = 'rgba(255,206,138,0.97)';
 const GAP_PX = 14;               // the box edge keeps this far from the ring
 const SUN_EXTRA_PX = 8;          // the Sun's own name steps further out, off its glow
 const FADE_S = 0.16;
+const MOON_GAP_PX = 6;           // the Moon's label sits this far off the Moon's limb
+const MOON_COLOR = 'rgba(232,236,245,0.86)';
 
 export interface LabelView {
     vp: Mat4;
@@ -29,6 +33,12 @@ export interface LabelView {
     rects: Rect[];               // overlay text and controls (see skyOverlayModel)
     dtMs: number;
     progress?: (i: number, n: number) => number;   // ignition: each name appears in turn
+    moon?: {                     // the Moon on screen (CSS px), for its label
+        x: number; y: number; r: number;
+        earth: { x: number; y: number; r: number };
+        hidden: boolean;         // the Earth is in front of it
+        glyph: MoonGlyph;        // its phase as the Earth sees it
+    };
 }
 
 export interface LabelInfo { name: string; cx: number; cy: number; w: number; h: number; visible: boolean }
@@ -45,6 +55,12 @@ export class Labels {
     private readonly labels: SectorLabel[];
     private info: LabelInfo[] = [];
     private readonly title: HTMLDivElement;
+    private readonly moonEl: HTMLSpanElement;
+    private readonly moonPath: SVGPathElement;
+    private moonKey = '';
+    private moonShown = 0;
+    private moonSize: [number, number] = [50, 11];
+    private readonly moonLast: [number, number, number] = [Infinity, Infinity, Infinity];
 
     // labels are positioned on the unit ring (sectorLabels(1, 0)); update() scales them to the real one.
     constructor(host: HTMLElement, labels: SectorLabel[]) {
@@ -79,6 +95,13 @@ export class Labels {
             this.shown.push(0);
             this.size.push([l.name.length * 6.6, 11]);
         }
+        // The Moon's label: a small disc showing its phase as seen from the Earth, then its name.
+        this.moonEl = document.createElement('span');
+        this.moonEl.className = `${LABEL} inline-flex items-center gap-1`;
+        this.moonEl.style.cssText = `color:${MOON_COLOR};font-size:9.5px;opacity:0`;
+        this.moonEl.innerHTML = '<svg width="11" height="11" viewBox="-1.1 -1.1 2.2 2.2" aria-hidden="true"><circle r="1" fill="rgba(165,174,200,0.26)"/><path fill="rgba(238,241,250,0.96)"/></svg><span>MOON</span>';
+        this.moonPath = this.moonEl.querySelector('path') as SVGPathElement;
+        this.root.appendChild(this.moonEl);
         host.appendChild(this.wrap);
     }
 
@@ -108,6 +131,8 @@ export class Labels {
                 const w = el.offsetWidth, h = el.offsetHeight;
                 this.size[i] = [w > 0 ? w : (el.textContent ?? '').length * 6.6, h > 0 ? h : 11];
             });
+            const mw = this.moonEl.offsetWidth, mh = this.moonEl.offsetHeight;
+            if (mw > 0) this.moonSize = [mw, mh > 0 ? mh : 11];
         }
         const R = v.ringRadius;
         const placed = this.labels.map((l, i) => {
@@ -122,7 +147,22 @@ export class Labels {
             const box: LabelBox = { cx: c.x, cy: c.y, w, h };
             return { box, far, priority: isSun ? 0 : 1 + far };
         });
-        const vis = visibleLabels(placed, v.rects, v.cssW, v.cssH);
+        // The Moon's label goes out from the Moon along the line from the Earth, like the names go out from the ring.
+        let moonBox: LabelBox | null = null;
+        if (v.moon) {
+            const m = v.moon, dx = m.x - m.earth.x, dy = m.y - m.earth.y, len = Math.hypot(dx, dy);
+            const d = len > 1e-3 ? { x: dx / len, y: dy / len } : { x: 0, y: -1 };
+            const [mw, mh] = this.moonSize;
+            const c = outwardCentre({ x: m.x + d.x * m.r, y: m.y + d.y * m.r }, d, mw, mh, MOON_GAP_PX);
+            moonBox = { cx: c.x, cy: c.y, w: mw, h: mh };
+        }
+        const vis = visibleLabels(moonBox ? [...placed, { box: moonBox, priority: 0.5 }] : placed, v.rects, v.cssW, v.cssH);
+        let moonVis = moonBox !== null && vis[placed.length] === true;
+        if (moonVis && moonBox && v.moon) {                      // never over the Earth's disc, and not for a Moon the Earth hides
+            const e = v.moon.earth;
+            const nx = Math.max(moonBox.cx - moonBox.w / 2, Math.min(e.x, moonBox.cx + moonBox.w / 2)), ny = Math.max(moonBox.cy - moonBox.h / 2, Math.min(e.y, moonBox.cy + moonBox.h / 2));
+            if (Math.hypot(nx - e.x, ny - e.y) < e.r + 3 || v.moon.hidden) moonVis = false;
+        }
         const k = 1 - Math.exp(-Math.min(v.dtMs, 100) / 1000 / FADE_S);
         this.info = [];
         this.labels.forEach((l, i) => {
@@ -142,6 +182,28 @@ export class Labels {
             }
             this.info.push({ name: l.name, cx: p.box.cx, cy: p.box.cy, w: p.box.w, h: p.box.h, visible: vis[i] });
         });
+        if (moonBox && v.moon) this.updateMoon(v, moonBox, moonVis, k);
+    }
+
+    // The Moon label: glyph (only redrawn when the phase moves), place, fade.
+    private updateMoon(v: LabelView, box: LabelBox, visible: boolean, k: number): void {
+        const g = v.moon!.glyph;
+        const key = `${Math.round(g.lit * 400)}|${g.litRight}`;
+        if (key !== this.moonKey) {
+            this.moonKey = key;
+            this.moonPath.setAttribute('d', glyphPath(g));
+            this.moonPath.setAttribute('transform', g.litRight ? '' : 'scale(-1 1)');
+        }
+        this.moonShown += ((visible ? 1 : 0) - this.moonShown) * k;
+        if (Math.abs(this.moonShown - (visible ? 1 : 0)) < 0.004) this.moonShown = visible ? 1 : 0;
+        const o = v.opacity * this.moonShown * (v.progress ? v.progress(this.labels.length - 1, this.labels.length) : 1);
+        const last = this.moonLast;
+        if (Math.abs(last[0] - box.cx) > 0.05 || Math.abs(last[1] - box.cy) > 0.05) {
+            this.moonEl.style.transform = `translate3d(${box.cx.toFixed(1)}px,${box.cy.toFixed(1)}px,0) translate(-50%,-50%)`;
+            last[0] = box.cx; last[1] = box.cy;
+        }
+        if (Math.abs(last[2] - o) > 0.01) { this.moonEl.style.opacity = o.toFixed(2); last[2] = o; }
+        this.info.push({ name: 'MOON', cx: box.cx, cy: box.cy, w: box.w, h: box.h, visible });
     }
 
     dispose(): void {

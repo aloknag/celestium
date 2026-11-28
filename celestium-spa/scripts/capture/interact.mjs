@@ -382,6 +382,47 @@ if (want('tour')) {
     }
 }
 
+// ---- Moon phase glyph (A11) and credits (A1) ---------------------------------------------------------------------
+// The glyph's lit fraction and side are read back from the path the label draws (see src/lib/skyMoonGlyph.ts).
+const readGlyph = (page) => page.evaluate(() => {
+    const el = [...document.querySelectorAll('[data-gl="labels"] span')].find((s) => s.textContent === 'MOON')?.parentElement ?? null;
+    const path = el?.querySelector('path');
+    const d = path?.getAttribute('d') ?? '';
+    const m = /A ([\d.]+) 1 0 0 ([01]) 0 -1/.exec(d);
+    const quarter = /L 0 -1 Z$/.test(d);
+    const t = m ? (m[2] === '0' ? +m[1] : -m[1]) : quarter ? 0 : d === '' ? 1 : null;      // the terminator: 1 new, 0 quarter, -1 full
+    return { found: !!el, d, lit: t === null ? null : (1 - t) / 2, litRight: path?.getAttribute('transform') !== 'scale(-1 1)', sentence: document.querySelector('[data-sky="sentence"]')?.textContent ?? '' };
+});
+if (want('moon')) {
+    const words = new Set();
+    const days = ['2026-12-11', '2026-12-16', '2026-12-27', '2027-01-05'];
+    for (const day of days) {
+        const { ctx, page, errors } = await open(`intro=0&cap=1&t=${day}T20:00:00Z`);
+        await wait(page, 1500);
+        const g = await readGlyph(page);
+        const word = /·\s*([a-z-]+(?: [a-z]+)?) Moon in/.exec(g.sentence)?.[1] ?? '';
+        words.add(word);
+        const ok = g.found && g.lit !== null
+            && (/waxing/.test(word) || word === 'first-quarter' ? g.litRight : /waning/.test(word) || word === 'last-quarter' ? !g.litRight : true)   // waxing is lit on the right from Paris, waning on the left
+            && (/crescent/.test(word) ? g.lit < 0.5 : /gibbous/.test(word) ? g.lit > 0.5 : /quarter/.test(word) ? Math.abs(g.lit - 0.5) < 0.1 : word === 'new' ? g.lit < 0.02 : word === 'full' ? g.lit > 0.98 : true);
+        check(`moon: ${day}, the sentence says "${word}" and the label's glyph agrees (lit ${g.lit?.toFixed(2)}, ${g.litRight ? 'right' : 'left'} limb)`, ok, g.d);
+        if (day === days[0]) {
+            const label = (await bodies(page)).labels.find((l) => l.n === 'MOON');
+            check('moon: the label is on screen with the Moon in the default view, clear of the text', !!label && label.v === 1 && label.w > 20, JSON.stringify(label));
+            await page.screenshot({ path: path.join(OUT, 'moon-glyph.png') });
+        }
+        check(`moon: ${day}, no console errors`, errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+    check('moon: the four days cover different phases', words.size >= 3, [...words].join(', '));
+    // seen from the southern hemisphere the same Moon is turned the other way round
+    const north = await open('intro=0&cap=1&t=2026-12-11T20:00:00Z&lat=48.86&lon=2.35'); await wait(north.page, 1200);
+    const south = await open('intro=0&cap=1&t=2026-12-11T20:00:00Z&lat=-33.87&lon=151.2'); await wait(south.page, 1200);
+    const gn = await readGlyph(north.page), gs = await readGlyph(south.page);
+    check('moon: from a pin in the southern hemisphere the glyph is the other way round, with the same lit fraction', gn.litRight !== gs.litRight && Math.abs(gn.lit - gs.lit) < 1e-3, `${gn.litRight} / ${gs.litRight}, ${gn.lit} / ${gs.lit}`);
+    await north.ctx.close(); await south.ctx.close();
+}
+
 // ---- reduced motion ------------------------------------------------------------------------------------------
 if (want('reduced')) {
     const { ctx, page, errors } = await open('', { reduced: true });

@@ -19,6 +19,7 @@ import type { GlSettings, GlUiState } from '../lib/glSettings';
 import { pickTarget } from '../lib/skyPick';
 import { dragBy, grab, initialScrub, isScrubbed, pxToMs, release, SCRUB, stepScrub } from '../lib/skyScrub';
 import type { ScrubState } from '../lib/skyScrub';
+import { moonGlyph } from '../lib/skyMoonGlyph';
 import { initialSpin, stepSpin } from '../lib/skySpin';
 import { idleKeyHold, stepKeyHold } from '../lib/skyTimeKeys';
 import { initialTour, stepTour } from '../lib/skyTour';
@@ -453,6 +454,16 @@ class Renderer implements GlHandle {
         return { parts: introParts(t), t };
     }
 
+    // Where the Earth and the Moon are on screen and how big (CSS px), for the Moon's label and the published geometry.
+    private bodyScreen(s: SceneState): { earth: { x: number; y: number; r: number }; moon: { x: number; y: number; r: number; hidden: boolean } } {
+        const ppu = (d: number) => (this.cssH / 2) / (d * Math.tan((s.fovYDeg * Math.PI) / 360));
+        const e = project(s.vp, [0, 0, 0], this.cssW, this.cssH), m = project(s.vp, s.moonPos, this.cssW, this.cssH);
+        const dm = Math.hypot(s.eye[0] - s.moonPos[0], s.eye[1] - s.moonPos[1], s.eye[2] - s.moonPos[2]);
+        const er = ppu(s.dist), mr = ppu(dm) * s.moonRadius;
+        const hidden = dm > s.dist && Math.hypot(m.x - e.x, m.y - e.y) < er + mr * 0.2;   // behind the Earth, and the Earth covers it
+        return { earth: { x: e.x, y: e.y, r: er }, moon: { x: m.x, y: m.y, r: mr, hidden } };
+    }
+
     // Geometry published on the canvas for tests, captures and the overlap check (scripts/capture/overlap.mjs):
     // body positions in CSS px, the view-projection and ring radii (so a script can project the ring itself),
     // where every label box is and which ones are drawn, and the Sun glow disc.
@@ -509,9 +520,11 @@ class Renderer implements GlHandle {
         const t0 = performance.now();
         const s = this.buildState(frame, ig);
         this.scene.draw(s);
+        const body = this.bodyScreen(s);
         this.labels.update({
             vp: s.vp, cssW: this.cssW, cssH: this.cssH, sunName: constellationAtLongitude(frame.sky.sunLon),
             dist: s.dist, ringRadius: s.ringRadius, opacity: 1, rects: this.rects, dtMs: frame.dtMs,
+            moon: { x: body.moon.x, y: body.moon.y, r: body.moon.r, earth: body.earth, hidden: body.moon.hidden, glyph: moonGlyph(frame.sky.elong, this.o.params.lat) },
             ...(ig ? { progress: (i: number, n: number) => labelProgress(ig.t, i, n) } : {}),
         });
         this.labels.setTitle(ig ? ig.parts.title : 0);
