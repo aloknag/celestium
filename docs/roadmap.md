@@ -6,15 +6,15 @@ Last updated 2026-11-28. This page is the index of what comes next and what has 
 
 - **M0 is built and has been tried.** The GPU landing lives behind `?gl=1` on draft PR [#11](https://github.com/aloknag/celestium/pull/11) (`feat/immersive-webgl`): Float, Stand and Dial views; drag the Earth to turn time (it eases back to now when released); an ignition intro; quality tiers with dynamic resolution; a watchdog and a fallback chain to the Canvas 2D landing. Without the flag nothing changes. Evidence: [`perf/m0-results.md`](perf/m0-results.md).
 - **First reaction (owner, desktop and phone, 2026-11-28): impressed.** Loved the three views and time travel with the snap-back to now; liked the mirrored Earth (`?gl=1&hand=mirror`) too.
-- **Not mergeable yet:** the real-phone frame-rate gate is unmeasured, the in-app credits are owed, and the review items in Wave A are open.
+- **Wave A is done and verified** (2026-11-28, [`perf/wave-a-results.md`](perf/wave-a-results.md)): the review blockers are fixed and the first quick wins are in, all on PR #11. **Not mergeable yet:** the real-phone frame-rate gate is unmeasured, the NASA credit lines still need checking against their source pages, and the owner decisions below are open.
 - The default route flips to the GPU landing only on an explicit owner decision (see Decisions).
 
 ## Waves
 
 | Wave | Goal | Size | Lands as | State |
 | :-- | :-- | :-- | :-- | :-- |
-| **A** | Make M0 shippable: the review blockers plus three quick wins | S-M | more commits on PR #11 | next |
-| **B** | Planets on the ring: Mercury, Venus, Mars, Jupiter, Saturn | M | PR stacked on A | planned |
+| **A** | Make M0 shippable: the review blockers plus three quick wins | S-M | more commits on PR #11 | done |
+| **B** | Planets on the ring: Mercury, Venus, Mars, Jupiter, Saturn | M | PR stacked on A | next |
 | **C** | My Sky: the ecliptic from where you stand | L | PR stacked on B | planned |
 | **D** | System: a Sun-centred view, one gesture from the Earth-centred one | L | PR stacked on C | planned |
 
@@ -40,6 +40,8 @@ Quick wins from the owner's try-out:
 - [x] **Moon phase glyph** on the Moon label, drawn as seen from the Earth, so the label and the sentence agree whatever the camera angle.
 
 Done when lint, tests and build pass, the proof scripts below pass (or move only where the report explains it), the budgets hold, and the default route is unchanged.
+
+Follow-up from Wave A: on Fast 4G the ignition still starts about 2.3 s after navigation at the Standard tier, mostly a serial chain (page code, the lazy chunk, the manifest, the Earth map). The levers (a preload hint for the chunk and the manifest, an earlier Earth-map request) change the default route's HTML, so they wait for the decision to flip `?gl=1` to the default.
 
 ## Wave B: planets
 
