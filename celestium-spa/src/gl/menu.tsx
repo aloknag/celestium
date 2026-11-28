@@ -1,12 +1,14 @@
 // The GPU landing's part of the Menu: settings, keys and credits. It lives in the lazy chunk, so the default
-// landing never pays for it; Landing passes it to the Menu once the GPU scene is on screen.
+// landing never pays for it; Landing passes it to the Menu once the GPU scene is on screen. Each row is a
+// <li className="gl-root"> around a <div>: the classes inside come from the lazy stylesheet, scoped under .gl-root.
 import { useCallback, useSyncExternalStore } from 'react';
 import type { ReactElement, RefObject } from 'react';
-import type { GlSettings } from '../lib/glSettings';
+import type { GlSettings, GlUiState } from '../lib/glSettings';
 import type { GlHandle } from './renderer';
 
 const FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-night-sun';
 const ROW = 'flex min-h-[44px] items-center justify-between gap-4 px-3.5 text-[15px] text-night-text';
+const RULE = 'border-t border-[rgba(190,205,255,0.1)]';
 
 interface SegmentProps<T extends string> {
     label: string;
@@ -15,10 +17,11 @@ interface SegmentProps<T extends string> {
     onChange: (v: T) => void;
 }
 
-// Two or three exclusive choices on one row: a radio group of buttons (arrow keys of the Menu move between them).
+// Two or three exclusive choices on one row: a radio group of buttons (the Menu's arrow keys move between them).
 function Segment<T extends string>({ label, value, options, onChange }: SegmentProps<T>): ReactElement {
     return (
-        <li className={`${ROW} border-t border-[rgba(190,205,255,0.1)]`}>
+        <li className="gl-root">
+          <div className={`${ROW} ${RULE}`}>
             <span id={`gl-menu-${label}`}>{label}</span>
             <div role="radiogroup" aria-labelledby={`gl-menu-${label}`} className="inline-flex rounded-full border border-[rgba(190,205,255,0.18)] p-0.5">
                 {options.map(o => {
@@ -40,27 +43,87 @@ function Segment<T extends string>({ label, value, options, onChange }: SegmentP
                     );
                 })}
             </div>
+          </div>
         </li>
     );
 }
 
-const NONE: GlSettings = { mirror: false, tour: true };      // while there is no handle (the page fell back to Canvas 2D)
+// One on-or-off setting: a switch (the key that does the same is shown next to the name).
+function Switch({ label, hint, checked, onChange }: { label: string; hint?: string; checked: boolean; onChange: (on: boolean) => void }): ReactElement {
+    return (
+        <li className="gl-root">
+          <div className={`${ROW} ${RULE}`}>
+            <span id={`gl-menu-${label}`}>
+                {label}
+                {hint && <kbd className="ml-2 font-sky-mono text-[10px] uppercase tracking-[0.12em] text-night-dim">{hint}</kbd>}
+            </span>
+            <button
+                type="button"
+                role="switch"
+                aria-checked={checked}
+                aria-labelledby={`gl-menu-${label}`}
+                data-menu-item
+                onClick={() => onChange(!checked)}
+                className={`relative h-[26px] w-[46px] rounded-full border transition-colors ${FOCUS} ${
+                    checked ? 'border-[rgba(255,206,138,0.55)] bg-[rgba(255,206,138,0.2)]' : 'border-[rgba(190,205,255,0.2)] bg-[rgba(190,205,255,0.06)]'
+                }`}
+            >
+                <span
+                    aria-hidden="true"
+                    className={`absolute top-[3px] h-[18px] w-[18px] rounded-full transition-all motion-reduce:transition-none ${
+                        checked ? 'left-[24px] bg-night-sun' : 'left-[3px] bg-night-dim'
+                    }`}
+                />
+            </button>
+          </div>
+        </li>
+    );
+}
+
+const KEYS: ReadonlyArray<readonly [string, string]> = [
+    ['← →', 'turn time, hold to go faster'],
+    ['N', 'ease back to now'],
+    ['Space', 'pause on this moment'],
+    ['M', 'open or close this menu'],
+];
+
+function Keys(): ReactElement {
+    return (
+        <li className="gl-root">
+          <div className={`${RULE} px-3.5 py-3`}>
+            <p className="m-0 font-sky-mono text-[10px] uppercase tracking-[0.28em] text-night-dim">Keys</p>
+            <dl className="m-0 mt-2 grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-1.5 text-[13px] text-night-dim">
+                {KEYS.map(([k, what]) => (
+                    <div key={k} className="contents">
+                        <dt><kbd className="font-sky-mono text-[12px] text-night-text">{k}</kbd></dt>
+                        <dd className="m-0">{what}</dd>
+                    </div>
+                ))}
+            </dl>
+          </div>
+        </li>
+    );
+}
+
+const NONE: GlUiState = { mirror: false, tour: true, paused: false };      // while there is no handle (the page fell back to Canvas 2D)
 const noop = (): void => undefined;
 
 export function GlMenuSection({ controlRef }: { controlRef: RefObject<GlHandle | null> }): ReactElement {
     // the handle is read inside the store callbacks, never during render
     const subscribe = useCallback((l: () => void) => controlRef.current?.subscribe(l) ?? noop, [controlRef]);
-    const getSnapshot = useCallback(() => controlRef.current?.getSettings() ?? NONE, [controlRef]);
-    const settings = useSyncExternalStore(subscribe, getSnapshot);
-    const control = { setSetting: <K extends keyof GlSettings>(k: K, v: GlSettings[K]) => controlRef.current?.setSetting(k, v) };
+    const getSnapshot = useCallback(() => controlRef.current?.getUi() ?? NONE, [controlRef]);
+    const ui = useSyncExternalStore(subscribe, getSnapshot);
+    const set = <K extends keyof GlSettings>(k: K, v: GlSettings[K]) => controlRef.current?.setSetting(k, v);
     return (
         <>
             <Segment
                 label="Earth"
-                value={settings.mirror ? 'mirror' : 'physical'}
+                value={ui.mirror ? 'mirror' : 'physical'}
                 options={[{ value: 'physical', text: 'Physical' }, { value: 'mirror', text: 'Mirrored' }]}
-                onChange={v => control.setSetting('mirror', v === 'mirror')}
+                onChange={v => set('mirror', v === 'mirror')}
             />
+            <Switch label="Pause" hint="Space" checked={ui.paused} onChange={() => controlRef.current?.togglePause()} />
+            <Keys />
         </>
     );
 }

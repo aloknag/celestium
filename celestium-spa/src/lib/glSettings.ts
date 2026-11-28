@@ -9,6 +9,9 @@ export interface GlSettings {
     tour: boolean;       // Auto tour: cycle Float, Stand and Dial when nobody is touching it (default on)
 }
 
+// What the Menu shows: the two settings, plus whether time is paused (not remembered: a page that opens paused would be a clock that is wrong).
+export interface GlUiState extends GlSettings { paused: boolean }
+
 export const SETTINGS_KEY = 'celestium.gl.settings.v1';
 
 export function readSettings(storage: StorageLike | null): Partial<GlSettings> {

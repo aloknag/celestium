@@ -15,11 +15,13 @@ import { earthOrientation, eqjToScene, galacticToScene, geoToEarthFixed, moonSta
 import { INTRO_MS, introClock, introParts, labelProgress, markIgnited, readIgnited, shouldPlayIntro } from '../lib/skyIntro';
 import type { IntroParts } from '../lib/skyIntro';
 import { readSettings, rememberSetting, resolveSettings } from '../lib/glSettings';
-import type { GlSettings } from '../lib/glSettings';
+import type { GlSettings, GlUiState } from '../lib/glSettings';
 import { pickTarget } from '../lib/skyPick';
-import { dragBy, grab, initialScrub, isScrubbed, pxToMs, release, stepScrub } from '../lib/skyScrub';
+import { dragBy, grab, initialScrub, isScrubbed, pxToMs, release, SCRUB, stepScrub } from '../lib/skyScrub';
 import type { ScrubState } from '../lib/skyScrub';
 import { initialSpin, stepSpin } from '../lib/skySpin';
+import { idleKeyHold, stepKeyHold } from '../lib/skyTimeKeys';
+import type { KeyHold } from '../lib/skyTimeKeys';
 import type { SpinState } from '../lib/skySpin';
 import { pickTier, TIERS } from '../lib/skyQuality';
 import type { DeviceInfo, TierSpec } from '../lib/skyQuality';
@@ -33,6 +35,8 @@ import { createContext, reenableExtensions, watchContext } from './core/context'
 import type { GlCtx } from './core/context';
 import { texFromBitmap } from './core/textures';
 import { attachInput } from './input';
+import { attachKeys } from './keys';
+import type { Keys } from './keys';
 import { Labels } from './labels';
 import { PerfMonitor } from './perf';
 import { Scene } from './scene';
@@ -51,12 +55,15 @@ export interface GlHandle extends SkyRenderer {
     readonly renderer: string;
     isReady(): boolean;
     reveal(): void;                          // the GPU canvas is on screen: play the ignition (first visit only)
-    step(dtMs: number): number;              // advance the scrub physics; the offset (model ms) to add to the clock
+    step(dtMs: number, modelMs: number): number;   // advance the time controls; the offset (model ms) to add to the clock
     isScrubbed(): boolean;                   // the clock shows a time the user turned to: SIMULATED
+    isPaused(): boolean;                     // Space: the sky is held at one instant: PAUSED
+    togglePause(): void;                     // Space (or the Menu row); pausing again eases back to now
+    now(): void;                             // N: ease back to the live sky, whatever was turned or paused
     frame(): FrameMode;                      // which frame the camera is heading for
     setFrame(f: FrameMode): void;
-    // The Menu's settings (Earth: Physical or Mirrored, Auto tour): live, remembered, and observable by the Menu.
-    readonly getSettings: () => GlSettings;
+    // What the Menu shows: its settings (Earth, Auto tour) live and remembered, and whether time is paused.
+    readonly getUi: () => GlUiState;
     setSetting<K extends keyof GlSettings>(key: K, value: GlSettings[K]): void;
     readonly subscribe: (listener: () => void) => () => void;
 }
@@ -92,6 +99,12 @@ class Renderer implements GlHandle {
     private heading: Heading | null = null;             // chosen once per size: the Float camera is inertial
     private headingMirror = false;                      // the mirror the heading was chosen for
     private settings: GlSettings;
+    private ui: GlUiState;
+    private paused: { ms: number } | null = null;     // Space: the instant the sky is held at
+    private keyHold: KeyHold = idleKeyHold;
+    private readonly keys: Keys;
+    private lastMs = 0;                                // the instant drawn last frame
+    private lastModelMs = 0;                          // the model clock last frame (before any turn of time)
     private readonly storage: Storage | null;
     private readonly listeners = new Set<() => void>();
     private swing: StandSwing;
@@ -118,7 +131,6 @@ class Renderer implements GlHandle {
     private readonly detachInput: () => void;
     private readonly perf: PerfMonitor;
     private unmountPerf: (() => void) | null = null;
-    private readonly onKey: () => void;
 
     constructor(ctx: GlCtx, o: GlOptions) {
         this.ctx = ctx;
@@ -138,19 +150,19 @@ class Renderer implements GlHandle {
         const storage = (() => { try { return window.localStorage; } catch { return null; } })();
         this.storage = storage;
         this.settings = resolveSettings(o.params, readSettings(storage));
+        this.ui = { ...this.settings, paused: false };
         const mode = o.params.intro === 'auto' && (o.params.capture || o.params.fixedMs !== null) ? 'never' : o.params.intro;
         const play = shouldPlayIntro({ reduced: window.matchMedia('(prefers-reduced-motion: reduce)').matches, seenBefore: readIgnited(storage), mode });
         this.intro = { state: play ? 'wait' : 'done', start: 0, skippedAt: null };
-        this.onKey = () => this.interact();
-        window.addEventListener('keydown', this.onKey);
+        this.keys = attachKeys({ now: () => this.now(), togglePause: () => this.togglePause(), interact: () => this.interact() });
         this.detachInput = attachInput(o.canvas, {
             pick: (x, y) => (this.camView ? pickTarget(this.camView.view, x, y, this.cssW, this.cssH, this.camView.moonR) : 'tilt'),
-            grab: () => { this.scrub = grab(this.scrub); },
+            grab: () => { if (!this.paused) this.scrub = grab(this.scrub); },
             scrub: (dx, dtMs) => {
                 const sign = this.settings.mirror ? -1 : 1;   // the mirrored view turns the surface the other way on screen
-                this.scrub = dragBy(this.scrub, sign * pxToMs(dx, this.camView?.ppu ?? 150), dtMs);
+                this.moveTime(sign * pxToMs(dx, this.camView?.ppu ?? 150), dtMs);
             },
-            release: () => { this.scrub = release(this.scrub); },
+            release: () => { if (!this.paused) this.scrub = release(this.scrub); },
             tilt: (dy) => { this.cam.pitchTarget = clamp(this.cam.pitchTarget + dy * TILT_DEG_PER_PX, PITCH_MIN_DEG, PITCH_DIAL_DEG); },
             reset: () => this.setFrame('float'),
             interact: () => this.interact(),
@@ -226,15 +238,69 @@ class Renderer implements GlHandle {
     }
 
     reveal(): void {
+        this.nameCanvases(true);
         if (this.intro.state === 'wait') this.intro = { state: 'play', start: performance.now(), skippedAt: null };
     }
 
-    step(dtMs: number): number {
+    // The GPU canvas is the picture now, so it gets the accessible name and the Canvas 2D one steps back.
+    private nameCanvases(gpu: boolean): void {
+        const c = this.o.canvas;
+        const two = this.o.host.querySelector('canvas[role="img"]:not([data-sky="gl"])');
+        if (gpu) {
+            c.setAttribute('role', 'img');
+            c.setAttribute('aria-label', 'Live model of the sky: the Earth at the centre, the Sun and Moon on the ecliptic ring, the constellations around it. Left and Right arrows turn time, N returns to now, Space pauses, M opens the menu.');
+            c.removeAttribute('aria-hidden');
+            two?.setAttribute('aria-hidden', 'true');
+        } else {
+            c.setAttribute('aria-hidden', 'true');
+            c.removeAttribute('role');
+            c.removeAttribute('aria-label');
+            two?.removeAttribute('aria-hidden');
+        }
+    }
+
+    // The time controls, once a frame: the arrow keys, the pause, the snap back. Returns the offset that, added to the
+    // model clock, is the instant to show. A drag lets go and eases back; the keys and the pause hold until N.
+    step(dtMs: number, modelMs: number): number {
+        this.lastModelMs = modelMs;
+        const dir = this.keys.dir();
+        if (dir !== 0 || this.keyHold.dir !== 0) {
+            const r = stepKeyHold(this.keyHold, dir, dtMs);
+            this.keyHold = r.hold;
+            if (r.dMs !== 0) this.moveTime(r.dMs, dtMs);
+        }
+        if (this.paused) return this.paused.ms - modelMs;
         if (!this.scrub.dragging) this.scrub = stepScrub(this.scrub, Math.min(dtMs, 1000));
         return this.scrub.offsetMs;
     }
 
+    // Turn time by dMs: the held instant when paused, else the scrub offset (clamped, and held while dragging).
+    private moveTime(dMs: number, dtMs: number): void {
+        if (this.paused) this.paused.ms += dMs;
+        else this.scrub = dragBy(this.scrub, dMs, dtMs);
+    }
+
     isScrubbed(): boolean { return isScrubbed(this.scrub); }
+
+    isPaused(): boolean { return this.paused !== null; }
+
+    now(): void {
+        if (this.paused) {                                  // leave the pause at the held instant and ease from there
+            const off = Math.max(-SCRUB.maxMs, Math.min(SCRUB.maxMs, this.paused.ms - this.lastModelMs));
+            this.scrub = { offsetMs: off, velMsPerS: 0, dragging: false };
+            this.paused = null;
+        } else {
+            this.scrub = release({ ...this.scrub, velMsPerS: 0 });
+        }
+        this.keyHold = idleKeyHold;
+        this.syncUi();
+    }
+
+    togglePause(): void {
+        if (this.paused) { this.now(); return; }
+        this.paused = { ms: this.lastMs };
+        this.syncUi();
+    }
 
     frame(): FrameMode {
         return this.cam.pitchTarget >= 80 ? 'dial' : this.cam.blendTarget >= 0.5 ? 'stand' : 'float';
@@ -247,13 +313,18 @@ class Renderer implements GlHandle {
         if (this.cam.pitchTarget >= 75 || f === 'float') this.cam.pitchTarget = Math.min(rest, 75);
     }
 
-    readonly getSettings = (): GlSettings => this.settings;
+    readonly getUi = (): GlUiState => this.ui;
+
+    private syncUi(): void {
+        this.ui = { ...this.settings, paused: this.paused !== null };
+        for (const l of this.listeners) l();
+    }
 
     setSetting<K extends keyof GlSettings>(key: K, value: GlSettings[K]): void {
         if (this.settings[key] === value) return;
         this.settings = { ...this.settings, [key]: value };
         rememberSetting(this.storage, key, value);
-        for (const l of this.listeners) l();
+        this.syncUi();
     }
 
     readonly subscribe = (listener: () => void): (() => void) => {
@@ -407,6 +478,7 @@ class Renderer implements GlHandle {
 
     draw(frame: GlFrame): void {
         if (this.lost || this.disposed) return;
+        this.lastMs = frame.date.getTime();
         const dt = Math.min(frame.dtMs, 100) / 1000;
         for (const k of MAP_NAMES) if (this.loaded.has(k)) this.texFade[k] = Math.min(1, this.texFade[k] + dt / TEX_FADE_S);
         const k = frame.reduced ? 1 : 1 - Math.exp(-dt / 0.18);      // reduced motion: the camera does not glide, it cuts
@@ -442,7 +514,8 @@ class Renderer implements GlHandle {
         this.disposed = true;
         this.unwatch();
         this.detachInput();
-        window.removeEventListener('keydown', this.onKey);
+        this.keys.detach();
+        this.nameCanvases(false);
         this.unmountPerf?.();
         this.labels.dispose();
         if (!this.lost) this.scene.dispose();

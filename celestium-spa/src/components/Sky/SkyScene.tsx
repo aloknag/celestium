@@ -131,7 +131,7 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl }: SkySceneProps
             last = ts;
             const m = modeRef.current;
             modelMs = stepModelTime(modelMs, dtMs, m, fixedMs ?? Date.now());
-            const scrubMs = gl?.step(dtMs) ?? 0;                 // the user's turn of time, on top of the one clock
+            const scrubMs = gl?.step(dtMs, modelMs) ?? 0;        // the user's turn of time (or a pause), on top of the one clock
             const date = new Date(modelMs + scrubMs);
             const sky = skyAt(date);
             const liveDay = dayFraction(date);
@@ -178,8 +178,9 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl }: SkySceneProps
 
             if (ts - lastSnap >= SNAPSHOT_MS) {
                 lastSnap = ts;
-                const simulated = (fixedMs !== null && !glParams.capture) || (gl?.isScrubbed() ?? false);
-                snapRef.current({ date, dayFrac, sky, meridianLon, frozen, ...(simulated ? { simulated: true } : {}), ...(gl && glState === 'on' ? { glFrame: gl.frame() } : {}) });
+                const paused = gl?.isPaused() ?? false;
+                const simulated = (fixedMs !== null && !glParams.capture) || paused || (gl?.isScrubbed() ?? false);
+                snapRef.current({ date, dayFrac, sky, meridianLon, frozen, ...(simulated ? { simulated: true } : {}), ...(paused ? { paused: true } : {}), ...(gl && glState === 'on' ? { glFrame: gl.frame() } : {}) });
             }
             raf = requestAnimationFrame(frame);
         };

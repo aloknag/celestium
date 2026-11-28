@@ -24,6 +24,7 @@ export interface SkySnapshot {
     meridianLon: number;   // ecliptic longitude at the top of the screen
     frozen: boolean;       // MONTH / YEAR: wheel + clock pinned
     simulated?: boolean;   // the GPU landing is showing a scrubbed or fixed time (never set by the default landing)
+    paused?: boolean;      // ... and the user paused it (Space): the badge reads Paused
     glFrame?: 'float' | 'stand' | 'dial';   // which frame the GPU landing is in (only set while it is on screen)
 }
 

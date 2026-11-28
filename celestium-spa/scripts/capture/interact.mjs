@@ -161,6 +161,8 @@ if (want('frozen')) {
 const clockSeconds = (text) => { const m = /(\d+):(\d+):(\d+)\s*(AM|PM)/.exec(text ?? ''); return m ? ((+m[1] % 12) + (m[4] === 'PM' ? 12 : 0)) * 3600 + +m[2] * 60 + +m[3] : NaN; };
 const signedDelta = (a, b) => ((b - a + 43200 + 86400) % 86400) - 43200;       // later is positive, within +-12 h
 const radio = (page, name) => page.getByRole('radio', { name });
+// the readout refreshes about 8 times a second and a busy machine can make it later: wait for it to move instead of guessing
+const clockMoved = async (page, before) => { for (let i = 0; i < 15; i++) { const now = clockSeconds(await clock(page)); if (now !== before) return now; await wait(page, 100); } return before; };
 if (want('menu')) {
     const { ctx, page, errors } = await open('intro=0&cap=1&t=2026-11-27T16:30:00Z', { reduced: true });   // reduced motion: no sway, so positions can be compared
     await wait(page, 1500);
@@ -171,8 +173,8 @@ if (want('menu')) {
     // drag direction in the physical picture: right is later
     let c0 = clockSeconds(await clock(page));
     await page.keyboard.press('Escape');
-    await page.mouse.move(before.earth.x, before.earth.y); await page.mouse.down(); await page.mouse.move(before.earth.x + 90, before.earth.y, { steps: 8 }); await wait(page, 200);
-    const physicalDelta = signedDelta(c0, clockSeconds(await clock(page)));
+    await page.mouse.move(before.earth.x, before.earth.y); await page.mouse.down(); await page.mouse.move(before.earth.x + 90, before.earth.y, { steps: 8 });
+    const physicalDelta = signedDelta(c0, await clockMoved(page, c0));
     await page.mouse.up(); await wait(page, 2400);
     check('menu: physical, dragging the Earth to the right turns time later', physicalDelta > 0, `${physicalDelta} s`);
     await page.locator('[data-sky="menu-button"]').click();
@@ -185,8 +187,8 @@ if (want('menu')) {
         `moon ${before.moon.x} to ${after.moon.x}, pin ${before.pin.x} to ${after.pin.x}, centre ${after.ring.cx}`);
     c0 = clockSeconds(await clock(page));
     await page.keyboard.press('Escape');
-    await page.mouse.move(after.earth.x, after.earth.y); await page.mouse.down(); await page.mouse.move(after.earth.x + 90, after.earth.y, { steps: 8 }); await wait(page, 200);
-    const mirroredDelta = signedDelta(c0, clockSeconds(await clock(page)));
+    await page.mouse.move(after.earth.x, after.earth.y); await page.mouse.down(); await page.mouse.move(after.earth.x + 90, after.earth.y, { steps: 8 });
+    const mirroredDelta = signedDelta(c0, await clockMoved(page, c0));
     await page.mouse.up(); await wait(page, 2400);
     check('menu: mirrored, dragging the Earth to the right turns time earlier (the surface moves the other way on screen)', mirroredDelta < 0, `${mirroredDelta} s`);
     const sun = after.sun, rects = after.rects;
@@ -221,6 +223,82 @@ if (want('menu')) {
     check('menu: with storage blocked the page works and the setting still switches live', (await bodies(bp)).mirror === 1 && berrors.length === 0, berrors.join(' | '));
     await blockedCtx.close();
     check('menu: no console errors (URL start)', errors.length === 0, errors.join(' | '));
+    await ctx.close();
+}
+
+// ---- keyboard and pause (A5) -----------------------------------------------------------------------------------
+const wordmarkCls = (page) => page.locator('[data-sky="wordmark"] span').last().getAttribute('class');
+if (want('keys')) {
+    const { ctx, page, errors } = await open('intro=0');
+    await wait(page, 1500);
+    let c0 = clockSeconds(await clock(page));
+    await page.keyboard.press('ArrowRight');
+    await wait(page, 350);
+    const tap = signedDelta(c0, clockSeconds(await clock(page)));
+    check('keys: a tap of Right turns time later by about ten minutes', tap > 8 * 60 && tap < 12 * 60, `${tap} s`);
+    check('keys: and the badge says Simulated while the clock is away from now', (await status(page)) === 'Simulated', await status(page));
+    await page.keyboard.down('ArrowRight'); await wait(page, 2600); await page.keyboard.up('ArrowRight'); await wait(page, 350);
+    const held = signedDelta(c0, clockSeconds(await clock(page)));
+    check('keys: holding Right repeats and speeds up (an hour or more in under three seconds)', held > 3600, `${held} s`);
+    await wait(page, 1000);
+    const still = signedDelta(c0, clockSeconds(await clock(page)));
+    check('keys: let go, the time stays where the keys left it (until N)', Math.abs(still - held) < 120, `${held} then ${still}`);
+    await page.keyboard.press('n'); await wait(page, 2600);
+    check('keys: N eases back to the live sky', (await status(page)) === 'Live sky', await status(page));
+    c0 = clockSeconds(await clock(page));
+    await page.keyboard.down('ArrowLeft'); await wait(page, 1800); await page.keyboard.up('ArrowLeft'); await wait(page, 350);
+    const back = signedDelta(c0, clockSeconds(await clock(page)));
+    check('keys: Left turns time earlier', back < -1800, `${back} s`);
+    await page.keyboard.press('n'); await wait(page, 2600);
+
+    // Space: pause on this moment
+    await page.keyboard.press(' '); await wait(page, 450);
+    check('keys: Space pauses: the badge reads Paused, in the amber of Simulated', (await status(page)) === 'Paused' && /text-night-sun/.test((await wordmarkCls(page)) ?? ''), `${await status(page)} / ${await wordmarkCls(page)}`);
+    const frozenA = await clock(page); await wait(page, 2200); const frozenB = await clock(page);
+    check('keys: paused, the displayed clock does not move', frozenA === frozenB, `${frozenA} then ${frozenB}`);
+    await page.keyboard.press('ArrowLeft'); await wait(page, 350);
+    check('keys: paused, the arrows still turn the held instant', signedDelta(clockSeconds(frozenA), clockSeconds(await clock(page))) < -300);
+    await page.keyboard.press(' '); await wait(page, 2800);
+    check('keys: Space again eases back to now', (await status(page)) === 'Live sky', await status(page));
+    await page.keyboard.press(' '); await wait(page, 450);
+    await page.keyboard.press('n'); await wait(page, 2800);
+    check('keys: N also leaves a pause and eases back to now', (await status(page)) === 'Live sky', await status(page));
+
+    // M: the Menu
+    const expanded = async () => page.locator('[data-sky="menu-button"]').getAttribute('aria-expanded');
+    await page.keyboard.press('m'); await wait(page, 300);
+    const opened = await expanded();
+    await page.keyboard.press('m'); await wait(page, 300);
+    check('keys: M opens and closes the Menu', opened === 'true' && (await expanded()) === 'false', `${opened} then ${await expanded()}`);
+
+    // the Menu rows for pointer users, and the key list
+    await page.locator('[data-sky="menu-button"]').click();
+    const sw = page.getByRole('switch', { name: /Pause/ });
+    await sw.click(); await wait(page, 450);
+    check('menu: the Pause row pauses (badge Paused, switch on)', (await status(page)) === 'Paused' && (await sw.getAttribute('aria-checked')) === 'true');
+    await page.screenshot({ path: path.join(OUT, 'menu-open.png') });
+    await sw.click(); await wait(page, 2800);
+    check('menu: switching it off eases back to now', (await status(page)) === 'Live sky' && (await sw.getAttribute('aria-checked')) === 'false');
+    check('menu: the keys are listed', (await page.locator('#sky-menu').innerText()).includes('turn time') && (await page.locator('#sky-menu').innerText()).includes('Space'));
+    await page.keyboard.press('Escape');
+
+    // a focused button keeps its own Space
+    await page.locator('[data-sky="frames"] button', { hasText: 'STAND' }).focus();
+    await page.keyboard.press(' '); await wait(page, 500);
+    check('keys: Space on a focused chip presses the chip, it does not pause', (await status(page)) === 'Live sky' && (await page.locator('[data-sky="frames"] button[aria-pressed="true"]').textContent())?.trim() === 'STAND');
+
+    // names and focus rings
+    const gl = await page.locator('canvas[data-sky="gl"]').evaluate((c) => ({ role: c.getAttribute('role'), label: c.getAttribute('aria-label'), hidden: c.getAttribute('aria-hidden'), twoD: document.querySelector('canvas[role="img"]:not([data-sky="gl"])')?.getAttribute('aria-hidden') }));
+    check('a11y: the GPU canvas has a role and a name, and the Canvas 2D one steps back', gl.role === 'img' && /Live model of the sky/.test(gl.label ?? '') && gl.hidden === null && gl.twoD === 'true', JSON.stringify(gl));
+    await page.evaluate(() => document.activeElement?.blur());
+    const stops = [];
+    for (let i = 0; i < 16; i++) {
+        await page.keyboard.press('Tab');
+        stops.push(await page.evaluate(() => { const e = document.activeElement; if (!e || e === document.body) return null; const cs = getComputedStyle(e); return { name: (e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 14), ring: cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) >= 2 }; }));
+    }
+    const named = stops.filter(Boolean);
+    check('a11y: every control reached with Tab shows a focus ring, and the menu button, three chips and five rhythm buttons are among them', named.length >= 9 && named.every((s) => s.ring), named.map((s) => `${s.name}${s.ring ? '' : ' (NO RING)'}`).join(' | '));
+    check('keys: no console errors', errors.length === 0, errors.join(' | '));
     await ctx.close();
 }
 
