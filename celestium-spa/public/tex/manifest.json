@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "generated": "2026-11-28",
+  "tier": "2k",
+  "stars": {
+    "file": "../data/stars.de146c75.bin",
+    "count": 9096
+  },
+  "faintStars": {
+    "file": "../data/faint.c23488f9.bin",
+    "count": 14000,
+    "decorative": true
+  },
+  "maps": {
+    "earthDay": {
+      "file": "2k/earthDay.65212862.webp",
+      "bytes": 339984,
+      "width": 2048,
+      "height": 1024,
+      "channels": 3,
+      "srgb": true,
+      "quality": 90
+    },
+    "earthLights": {
+      "file": "2k/earthLights.e4c2a32a.webp",
+      "bytes": 33516,
+      "width": 2048,
+      "height": 1024,
+      "channels": 1,
+      "srgb": false,
+      "quality": 80
+    },
+    "clouds": {
+      "file": "2k/clouds.acf3f55b.webp",
+      "bytes": 101474,
+      "width": 2048,
+      "height": 1024,
+      "channels": 1,
+      "srgb": false,
+      "quality": 80
+    },
+    "moon": {
+      "file": "2k/moon.e280dc2b.webp",
+      "bytes": 135950,
+      "width": 1024,
+      "height": 512,
+      "channels": 1,
+      "srgb": true,
+      "quality": 80
+    },
+    "milkyWay": {
+      "file": "2k/milkyWay.7bf56e37.webp",
+      "bytes": 38722,
+      "width": 2048,
+      "height": 1024,
+      "channels": 3,
+      "srgb": true,
+      "quality": 94
+    }
+  }
+}

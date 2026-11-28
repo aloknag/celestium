@@ -32,7 +32,8 @@ async function assembleMoon(tier) {
             for (let y = 0; y < tile; y++) t.copy(full, (r * tile + y) * W + c * tile, y * tile, (y + 1) * tile);
         }
     }
-    const { width, height } = TIERS[tier];
+    // The Moon is ~80 px across: 1k is plenty for the 2k set, 2k for the 4k (Cinematic) set.
+    const width = tier === '4k' ? 2048 : 1024, height = width / 2;
     const src = sharp(full, { raw: { width: W, height: H, channels: 1 } });
     return raw((width === W ? src : src.resize(width, height, { kernel: 'lanczos3' })).greyscale(), 1);
 }
@@ -66,12 +67,18 @@ export async function loadMap(name, tier) {
         case 'earthLights':
             return glowLights(await raw(resize(sharp(path.join(SRC, 'earth-lights', 'BlackMarble_2016_3km.jpg'), { limitInputPixels: false })).greyscale(), 1));
         case 'milkyWay': {
-            // The sky behind the Earth is magnified ~9x (a 26 degree view of a 360 degree map), so the
-            // photographic stars would smear into blobs. Keep the band, drop the stars (a median removes
-            // point sources, a touch of blur hides the rest); the catalogue points draw the real stars.
-            const half = { width: width / 2, height: height / 2 };
-            return raw(sharp(path.join(SRC, 'milkyway', 'eso0932a.jpg')).resize(half.width, half.height, { fit: 'fill', kernel: 'lanczos3' })
-                .removeAlpha().toColourspace('srgb').median(5).blur(1.0), 3);
+            // Always 2k, both sets. The sky behind the Earth is magnified ~9x, so the photographic stars would
+            // smear into blobs: a median removes point sources and keeps the dust lanes, a touch of blur hides
+            // the rest, and a galactic-latitude mask drops everything that is not part of the band (the
+            // Magellanic Clouds and other smudges read as lens dirt). The catalogue points draw the stars.
+            const m = await raw(sharp(path.join(SRC, 'milkyway', 'eso0932a.jpg')).resize(2048, 1024, { fit: 'fill', kernel: 'lanczos3' })
+                .removeAlpha().toColourspace('srgb').median(5).blur(0.6), 3);
+            const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+            for (let y = 0; y < m.height; y++) {
+                const keep = smooth(26, 12, Math.abs((0.5 - (y + 0.5) / m.height) * 180)); // |b|: full below 12 degrees, gone by 26
+                for (let x = 0; x < m.width * 3; x++) m.data[y * m.width * 3 + x] *= keep;
+            }
+            return m;
         }
         case 'moon':
             return assembleMoon(tier);

@@ -8,10 +8,11 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { OUT_DATA, OUT_TEX, SRC, ensureDir, kb, sha256, writeJson } from './lib.mjs';
 import { MAPS, TIERS, loadMap, toWebp } from './maps.mjs';
+import { makeFaintStars } from './faint.mjs';
 import { packStars, readBsc } from './stars.mjs';
 
 // WebP quality per map, chosen by the bake-off (docs/ASSETS.md). Greyscale maps tolerate less.
-export const QUALITY = { earthDay: 82, earthLights: 80, clouds: 80, moon: 82, milkyWay: 80 };
+export const QUALITY = { earthDay: 90, earthLights: 80, clouds: 80, moon: 80, milkyWay: 94 };
 
 const arg = (k) => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : undefined; };
 const tiers = (arg('--tier') ?? 'all') === 'all' ? Object.keys(TIERS) : [arg('--tier')];
@@ -41,17 +42,21 @@ await ensureDir(OUT_TEX);
 await ensureDir(OUT_DATA);
 
 // Stars (tier independent).
-const old = (await readdir(OUT_DATA).catch(() => [])).filter((f) => /^stars\..*\.bin$/.test(f));
+const old = (await readdir(OUT_DATA).catch(() => [])).filter((f) => /^(stars|faint)\..*\.bin$/.test(f));
 for (const f of old) await rm(path.join(OUT_DATA, f));
 const stars = packStars(await readBsc(path.join(SRC, 'bsc5p', 'bsc5p.vot')));
 const starFile = `stars.${sha256(stars.buf).slice(0, 8)}.bin`;
 await writeFile(path.join(OUT_DATA, starFile), stars.buf);
 console.log(`stars ${stars.count} (${stars.dropped} dropped) ${kb(stars.buf.length)}  brightest ${stars.brightest.vmag} faintest ${stars.faintest.vmag}`);
+const faint = makeFaintStars(await loadMap('milkyWay', '2k'));
+const faintFile = `faint.${sha256(faint.buf).slice(0, 8)}.bin`;
+await writeFile(path.join(OUT_DATA, faintFile), faint.buf);
+console.log(`faint ${faint.count} decorative stars ${kb(faint.buf.length)}`);
 
 const generated = new Date().toISOString().slice(0, 10);
 for (const tier of tiers) {
     const files = await manifestFor(tier);
-    const manifest = { version: 1, generated, tier, stars: { file: `../data/${starFile}`, count: stars.count }, maps: files };
+    const manifest = { version: 1, generated, tier, stars: { file: `../data/${starFile}`, count: stars.count }, faintStars: { file: `../data/${faintFile}`, count: faint.count, decorative: true }, maps: files };
     await writeJson(path.join(OUT_TEX, tier === '2k' ? 'manifest.json' : `manifest.${tier}.json`), manifest);
     const total = Object.values(files).reduce((a, f) => a + f.bytes, 0);
     console.log(`== ${tier}: ${kb(total)} total (${(total / 1048576).toFixed(2)} MB)`);
