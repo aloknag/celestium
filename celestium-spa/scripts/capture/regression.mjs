@@ -1,0 +1,69 @@
+// Default-mode regression proof: without ?gl the landing must be what main renders. Two servers, one from this
+// branch and one from a checkout of main, are driven with a fake clock (Playwright's page.clock), so both
+// run the same virtual milliseconds and the 2D canvas must come out pixel for pixel the same. Also proves the
+// default route requests no GPU chunk, texture or star file, and shows no GPU canvas or frame chips.
+//   node scripts/capture/regression.mjs [--branch http://localhost:5199] [--main http://localhost:5198]
+import { chromium } from 'playwright-core';
+import sharp from 'sharp';
+
+const arg = (k, d) => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : d; };
+const BRANCH = arg('--branch', 'http://localhost:5199');
+const MAIN = arg('--main', 'http://localhost:5198');
+const SIZES = [[1280, 800], [1920, 1080], [768, 1024], [390, 844], [320, 568], [844, 390]];
+const START = new Date('2026-11-27T16:30:00Z');
+
+const browser = await chromium.launch({ channel: 'msedge', headless: true });
+let failed = 0;
+
+async function shoot(base, w, h, reduced = false, query = '') {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, ...(reduced ? { reducedMotion: 'reduce' } : {}) });
+    const page = await ctx.newPage();
+    const requests = [];
+    const errors = [];
+    page.on('request', (r) => requests.push(r.url()));
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.clock.install({ time: START });
+    await page.clock.pauseAt(new Date(START.getTime() + 500));   // paused before the page exists: only runFor() moves time
+    await page.goto(`${base}/${query}`, { waitUntil: 'load' });
+    await page.clock.runFor(1500);                       // virtual time: React mounts, the 2D loop draws about 90 frames
+    const png = await page.screenshot();
+    const dom = await page.evaluate(() => ({
+        text: document.body.innerText.replace(/\s+/g, ' ').trim(),
+        gl: !!document.querySelector('[data-sky="gl"]'),
+        frames: !!document.querySelector('[data-sky="frames"]'),
+        perf: !!document.querySelector('[data-sky="perf"]'),
+        canvases: document.querySelectorAll('canvas').length,
+    }));
+    await ctx.close();
+    return { png, dom, requests, errors };
+}
+
+const REDUCED = process.argv.includes('--reduced');
+// The fake clock is not perfectly repeatable (performance.now() after the same runFor differs by a few ms, so
+// anti-aliased edge pixels flip by a few levels even between two runs of main). So the comparison is made on a
+// 4x4 box-filtered copy of each screenshot, where that jitter averages away and any real change (a ring, a label,
+// a star layer, a colour) does not: the branch passes when no filtered pixel is more than 3 levels (of 255) from main.
+const raw = async (png, w, h) => sharp(png).resize(Math.round(w / 4), Math.round(h / 4), { kernel: 'cubic', fit: 'fill' }).raw().toBuffer({ resolveWithObject: true });
+function compare(x, y) {
+    let n = 0, max = 0;
+    for (let i = 0; i < x.data.length; i += x.info.channels) {
+        const d = Math.max(Math.abs(x.data[i] - y.data[i]), Math.abs(x.data[i + 1] - y.data[i + 1]), Math.abs(x.data[i + 2] - y.data[i + 2]));
+        if (d > 3) n++;
+        if (d > max) max = d;
+    }
+    return { n, max };
+}
+for (const [w, h] of SIZES) {
+    const a = await shoot(MAIN, w, h, REDUCED), a2 = await shoot(MAIN, w, h, REDUCED), b = await shoot(BRANCH, w, h, REDUCED);
+    const [ra, ra2, rb] = await Promise.all([raw(a.png, 2 * w, 2 * h), raw(a2.png, 2 * w, 2 * h), raw(b.png, 2 * w, 2 * h)]);
+    const noise = compare(ra, ra2), delta = compare(ra, rb);
+    const gpuRequests = b.requests.filter((u) => /\/(tex|data)\//.test(u) && !/\/src\/|@vite|node_modules/.test(u));
+    const pixelsOk = delta.n === 0;
+    const ok = pixelsOk && a.dom.text === b.dom.text && !b.dom.gl && !b.dom.frames && !b.dom.perf && b.dom.canvases === a.dom.canvases && gpuRequests.length === 0 && b.errors.length === 0;
+    if (!ok) failed++;
+    console.log(`${ok ? 'PASS' : 'FAIL'}  ${w}x${h}@2x  filtered pixels off by more than 3 levels: main vs main ${noise.n} (largest step ${noise.max}), main vs branch ${delta.n} (largest step ${delta.max})  text equal ${a.dom.text === b.dom.text}  GPU canvas ${b.dom.gl}  chips ${b.dom.frames}  canvases ${a.dom.canvases}/${b.dom.canvases}  texture or star requests ${gpuRequests.length}  console errors ${b.errors.length}`);
+}
+await browser.close();
+console.log(failed ? `\n${failed} FAILED` : '\nDefault landing: same DOM text, same canvas count, no GPU request, no GPU canvas, and no filtered pixel more than 3 levels from main, at 6 viewports.');
+process.exit(failed ? 1 : 0);

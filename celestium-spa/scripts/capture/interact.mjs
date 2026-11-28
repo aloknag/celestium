@@ -117,9 +117,11 @@ async function maxTitle(page, ms) {
 
     // chips
     await page.locator('[data-sky="frames"] button', { hasText: 'STAND' }).click();
-    const orbit = [];
-    for (let i = 0; i < 8; i++) { await wait(page, 170); await page.screenshot({ path: path.join(OUT, `orbit-${String(i).padStart(2, '0')}.png`) }); orbit.push((await bodies(page)).swing); }
-    check('chips: DIAL to STAND is an eased orbit of at least 800 ms, in steps, with no jump', orbit.every((v, i) => i === 0 || Math.abs(v - orbit[i - 1]) < 60), `swing ${orbit.join(', ')}`);
+    const t0 = Date.now(), orbit = [];
+    for (let i = 0; i < 18; i++) { orbit.push([Date.now() - t0, (await bodies(page)).swing]); await wait(page, 80); }   // published every 100 ms in capture mode
+    const steps = orbit.slice(1).map(([, v], i) => Math.abs(v - orbit[i][1]));
+    const doneAt = (orbit.find(([, v]) => v < 1) ?? [Infinity])[0];
+    check('chips: DIAL to STAND is one eased orbit of at least 800 ms, with no jump', doneAt >= 800 && Math.max(...steps) < 60, `done at ${doneAt} ms, largest step ${Math.max(...steps).toFixed(0)} deg, swing ${orbit.map(([, v]) => v).join(' ')}`);
     await wait(page, 800);
     const p2 = await bodies(page);
     check('chips: STAND settles near the user, at the default tilt', p2.swing < 2 && p2.pitch < 40, `swing ${p2.swing} pitch ${p2.pitch}`);

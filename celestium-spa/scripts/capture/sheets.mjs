@@ -143,6 +143,7 @@ for (const frame of want('day') ? ['float', 'stand'] : []) {
     });
     results[frame] = {
         motionEnergy: +(energy / (shots.length - 1)).toFixed(3),
+        earthRadiusPx: { min: Math.min(...pins.map((p) => p.earth.r)), max: Math.max(...pins.map((p) => p.earth.r)) },   // constant: the Earth keeps one size
         hoursPinVisible: seen.length,
         pinToSunPx: seen.length ? { min: Math.round(Math.min(...sep)), median: Math.round([...sep].sort((a, b) => a - b)[Math.floor(sep.length / 2)]), max: Math.round(Math.max(...sep)) } : null,
         bearingDeg: seen.length ? { min: Math.round(Math.min(...bearing)), max: Math.round(Math.max(...bearing)) } : null,

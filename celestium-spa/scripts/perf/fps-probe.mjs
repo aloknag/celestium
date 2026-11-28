@@ -35,7 +35,8 @@ for (const v of VIEWS) {
             const ctx = await browser.newContext({ viewport: { width: v.w, height: v.h }, deviceScaleFactor: v.dpr });
             const page = await ctx.newPage();
             const errors = [];
-            page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+            const infos = [];
+            page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); if (m.type() === 'info' && m.text().includes('GPU renderer off')) infos.push(m.text()); });
             page.on('pageerror', (e) => errors.push(e.message));
             const cdp = await ctx.newCDPSession(page);
             await cdp.send('Emulation.setCPUThrottlingRate', { rate });
@@ -56,6 +57,7 @@ for (const v of VIEWS) {
                 row.error = String(e.message ?? e).split('\n')[0];
             }
             if (errors.length) row.consoleErrors = errors.slice(0, 3);
+            if (infos.length) row.fellBack = infos[0];
             rows.push(row);
             console.log(JSON.stringify(row));
             await ctx.close();
