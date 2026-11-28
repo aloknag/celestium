@@ -20,6 +20,7 @@ export interface GlParams {
     faint: boolean;                         // ?faint=0 leaves out the decorative faint stars (to see the sky without them)
     hand: Handedness | null;                // ?hand=mirror|physical: starts the Menu's Earth setting; null = not in the URL, so the stored value decides
     tour: boolean | null;                   // ?tour=0|1: forces the auto tour off or on; null = the Menu setting decides
+    tourMs: [number, number] | null;        // ?tourMs=idle,dwell: shorter tour times (milliseconds, at least 200) for tests and captures
     frameSet: boolean;                      // the URL chose a frame (?frame=float|stand|dial): that pins the view and turns the tour off
 }
 
@@ -40,7 +41,7 @@ const inRange = (v: number | null, lo: number, hi: number, fallback: number): nu
 
 const OFF: GlParams = {
     enabled: false, tier: null, frame: 'float', pitchDeg: null, lat: DEFAULT_LAT, lon: DEFAULT_LON,
-    fixedMs: null, perf: false, intro: 'auto', grid: false, capture: false, standSide: 'auto', faint: true, hand: null, tour: null, frameSet: false,
+    fixedMs: null, perf: false, intro: 'auto', grid: false, capture: false, standSide: 'auto', faint: true, hand: null, tour: null, tourMs: null, frameSet: false,
 };
 
 // Without gl=1 every other switch is ignored: the default landing must not change for any URL.
@@ -57,6 +58,7 @@ export function parseGlParams(search: string): GlParams {
     const frame = q.get('frame');
     const tier = q.get('q');
     const intro = q.get('intro');
+    const tourMs = (q.get('tourMs') ?? '').split(',').map(Number);
     return {
         enabled: true,
         tier: tier !== null && TIERS.includes(tier) ? (tier as Tier) : null,
@@ -73,6 +75,7 @@ export function parseGlParams(search: string): GlParams {
         standSide: q.get('stand') === 'near' ? 'near' : q.get('stand') === 'far' ? 'far' : 'auto',
         hand: q.get('hand') === 'mirror' || q.get('hand') === 'physical' ? (q.get('hand') as Handedness) : null,
         tour: q.get('tour') === '0' ? false : q.get('tour') === '1' ? true : null,
+        tourMs: tourMs.length === 2 && tourMs.every(v => v >= 200) ? [tourMs[0], tourMs[1]] : null,
         frameSet: frame === 'float' || frame === 'stand' || frame === 'dial',
     };
 }

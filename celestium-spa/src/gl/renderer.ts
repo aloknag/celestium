@@ -21,6 +21,8 @@ import { dragBy, grab, initialScrub, isScrubbed, pxToMs, release, SCRUB, stepScr
 import type { ScrubState } from '../lib/skyScrub';
 import { initialSpin, stepSpin } from '../lib/skySpin';
 import { idleKeyHold, stepKeyHold } from '../lib/skyTimeKeys';
+import { initialTour, stepTour } from '../lib/skyTour';
+import type { TourState } from '../lib/skyTour';
 import type { KeyHold } from '../lib/skyTimeKeys';
 import type { SpinState } from '../lib/skySpin';
 import { pickTier, TIERS } from '../lib/skyQuality';
@@ -72,6 +74,7 @@ const READY_TIMEOUT_MS = 6000;
 const TEX_FADE_S = 0.8;
 const TILT_DEG_PER_PX = 0.25;
 const ALL_ON: IntroParts = { sun: 1, ring: 1, moon: 1, stars: 1, milkyWay: 1, earth: 1, lights: 1, atmosphere: 1, title: 0 };
+const TOUCH_EVENTS = ['pointerdown', 'pointermove', 'wheel', 'touchstart', 'keydown'] as const;
 const SUN_GLOW = 0.5;                            // Earth radii: where the Sun's glow has faded out
 const SECTORS = constellationSectors();
 const norm360 = (x: number) => ((x % 360) + 360) % 360;
@@ -103,6 +106,10 @@ class Renderer implements GlHandle {
     private paused: { ms: number } | null = null;     // Space: the instant the sky is held at
     private keyHold: KeyHold = idleKeyHold;
     private readonly keys: Keys;
+    private tour: TourState = initialTour;
+    private touched = false;                          // pointer, touch, wheel or key input since the last frame: stops the tour
+    private revealed = false;                         // the GPU canvas is on screen
+    private readonly onTouch = (): void => { this.touched = true; };
     private lastMs = 0;                                // the instant drawn last frame
     private lastModelMs = 0;                          // the model clock last frame (before any turn of time)
     private readonly storage: Storage | null;
@@ -154,6 +161,7 @@ class Renderer implements GlHandle {
         const mode = o.params.intro === 'auto' && (o.params.capture || o.params.fixedMs !== null) ? 'never' : o.params.intro;
         const play = shouldPlayIntro({ reduced: window.matchMedia('(prefers-reduced-motion: reduce)').matches, seenBefore: readIgnited(storage), mode });
         this.intro = { state: play ? 'wait' : 'done', start: 0, skippedAt: null };
+        for (const t of TOUCH_EVENTS) window.addEventListener(t, this.onTouch, { passive: true });
         this.keys = attachKeys({ now: () => this.now(), togglePause: () => this.togglePause(), interact: () => this.interact() });
         this.detachInput = attachInput(o.canvas, {
             pick: (x, y) => (this.camView ? pickTarget(this.camView.view, x, y, this.cssW, this.cssH, this.camView.moonR) : 'tilt'),
@@ -238,6 +246,7 @@ class Renderer implements GlHandle {
     }
 
     reveal(): void {
+        this.revealed = true;
         this.nameCanvases(true);
         if (this.intro.state === 'wait') this.intro = { state: 'play', start: performance.now(), skippedAt: null };
     }
@@ -486,6 +495,16 @@ class Renderer implements GlHandle {
         this.cam.blend += (this.cam.blendTarget - this.cam.blend) * k;
         this.swing = stepStandSwing(this.swing, standTargetDeg(this.o.params.standSide, this.cam.pitchTarget), dt * 1000, frame.reduced);
 
+        // The auto tour: nobody has touched it for a while, so it moves to the next view (and stops at once on any input).
+        const tour = stepTour(this.tour, {
+            enabled: this.settings.tour, reduced: frame.reduced, hidden: document.hidden, menuOpen: document.getElementById('sky-menu') !== null,
+            timeAway: this.paused !== null || this.scrub.dragging || isScrubbed(this.scrub), ready: this.revealed && this.intro.state === 'done',
+            touched: this.touched, frame: this.frame(),
+        }, frame.dtMs, this.o.params.tourMs ? { idleMs: this.o.params.tourMs[0], dwellMs: this.o.params.tourMs[1] } : undefined);
+        this.touched = false;
+        this.tour = tour.state;
+        if (tour.go) this.setFrame(tour.go);
+
         const ig = this.introNow(performance.now());
         const t0 = performance.now();
         const s = this.buildState(frame, ig);
@@ -515,6 +534,7 @@ class Renderer implements GlHandle {
         this.unwatch();
         this.detachInput();
         this.keys.detach();
+        for (const t of TOUCH_EVENTS) window.removeEventListener(t, this.onTouch);
         this.nameCanvases(false);
         this.unmountPerf?.();
         this.labels.dispose();

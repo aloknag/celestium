@@ -9,6 +9,7 @@ import type { GlHandle } from './renderer';
 const FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-night-sun';
 const ROW = 'flex min-h-[44px] items-center justify-between gap-4 px-3.5 text-[15px] text-night-text';
 const RULE = 'border-t border-[rgba(190,205,255,0.1)]';
+const idOf = (label: string) => `gl-menu-${label.replace(/\s+/g, '-')}`;     // an id may not hold a space, or aria-labelledby reads it as two
 
 interface SegmentProps<T extends string> {
     label: string;
@@ -22,8 +23,8 @@ function Segment<T extends string>({ label, value, options, onChange }: SegmentP
     return (
         <li className="gl-root">
           <div className={`${ROW} ${RULE}`}>
-            <span id={`gl-menu-${label}`}>{label}</span>
-            <div role="radiogroup" aria-labelledby={`gl-menu-${label}`} className="inline-flex rounded-full border border-[rgba(190,205,255,0.18)] p-0.5">
+            <span id={idOf(label)}>{label}</span>
+            <div role="radiogroup" aria-labelledby={idOf(label)} className="inline-flex rounded-full border border-[rgba(190,205,255,0.18)] p-0.5">
                 {options.map(o => {
                     const on = o.value === value;
                     return (
@@ -53,7 +54,7 @@ function Switch({ label, hint, checked, onChange }: { label: string; hint?: stri
     return (
         <li className="gl-root">
           <div className={`${ROW} ${RULE}`}>
-            <span id={`gl-menu-${label}`}>
+            <span id={idOf(label)}>
                 {label}
                 {hint && <kbd className="ml-2 font-sky-mono text-[10px] uppercase tracking-[0.12em] text-night-dim">{hint}</kbd>}
             </span>
@@ -61,7 +62,7 @@ function Switch({ label, hint, checked, onChange }: { label: string; hint?: stri
                 type="button"
                 role="switch"
                 aria-checked={checked}
-                aria-labelledby={`gl-menu-${label}`}
+                aria-labelledby={idOf(label)}
                 data-menu-item
                 onClick={() => onChange(!checked)}
                 className={`relative h-[26px] w-[46px] rounded-full border transition-colors ${FOCUS} ${
@@ -122,6 +123,7 @@ export function GlMenuSection({ controlRef }: { controlRef: RefObject<GlHandle |
                 options={[{ value: 'physical', text: 'Physical' }, { value: 'mirror', text: 'Mirrored' }]}
                 onChange={v => set('mirror', v === 'mirror')}
             />
+            <Switch label="Auto tour" checked={ui.tour} onChange={on => set('tour', on)} />
             <Switch label="Pause" hint="Space" checked={ui.paused} onChange={() => controlRef.current?.togglePause()} />
             <Keys />
         </>

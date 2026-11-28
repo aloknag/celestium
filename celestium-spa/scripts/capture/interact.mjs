@@ -1,7 +1,7 @@
 // Interaction checks for the GPU landing, driven through Edge with real pointer events, plus the frames for the
 // evidence sheets: scrub (8 frames while dragging the Earth, then the snap back), tilt (the Dial-to-Stand orbit),
 // the ignition (a frame every 350 ms), the frame chips, double-tap reset, reduced motion.
-//   node scripts/capture/interact.mjs [--base http://localhost:5199] [--out ../docs/capture/t6] [--only ignition,scrub,tilt,frozen,menu,keys,tour,reduced]
+//   node scripts/capture/interact.mjs [--base http://localhost:5199] [--out ../docs/capture/t6] [--only ignition,scrub,tilt,frozen,menu,keys,tour,moon,credits,reduced]
 // Prints PASS / FAIL per check and exits 1 if any failed. Stills go to the out folder (gitignored).
 import { chromium } from 'playwright-core';
 import path from 'node:path';
@@ -300,6 +300,86 @@ if (want('keys')) {
     check('a11y: every control reached with Tab shows a focus ring, and the menu button, three chips and five rhythm buttons are among them', named.length >= 9 && named.every((s) => s.ring), named.map((s) => `${s.name}${s.ring ? '' : ' (NO RING)'}`).join(' | '));
     check('keys: no console errors', errors.length === 0, errors.join(' | '));
     await ctx.close();
+}
+
+// ---- auto tour (A9) ---------------------------------------------------------------------------------------------
+// The real times are 12 s of quiet and 9 s a view; ?tourMs=idle,dwell shortens them so this finishes inside a minute.
+const pressed = async (page) => (await page.locator('[data-sky="frames"] button[aria-pressed="true"]').textContent().catch(() => ''))?.trim().toLowerCase();
+async function watchFrames(page, ms) {                          // [{ t, frame }] for each change of the pressed chip
+    const out = []; let last = null; const t0 = Date.now();
+    while (Date.now() - t0 < ms) { const f = await pressed(page); if (f !== last) { out.push({ t: Date.now() - t0, frame: f }); last = f; } await wait(page, 60); }
+    return out;
+}
+if (want('tour')) {
+    const T = 'tourMs=1500,1500';
+    {   // it starts by itself, in order, and loops
+        const { ctx, page, errors } = await open(`intro=0&tour=1&${T}`);
+        const seq = await watchFrames(page, 9000);
+        const frames = seq.map((s) => s.frame);
+        check('tour: nobody touches it, so it moves Float, Stand, Dial and loops back to Float', frames.slice(0, 5).join(' > ') === 'float > stand > dial > float > stand', frames.join(' > '));
+        const gaps = seq.slice(2, 5).map((s, i) => s.t - seq[i + 1].t);
+        check('tour: each view is held for about the dwell (1.5 s here), not flipped through', gaps.every((g) => g > 1100 && g < 2400), `${gaps.join(', ')} ms`);
+        const startAt = seq[1]?.t ?? 0;
+        check('tour: the first move comes after the quiet time (1.5 s here), counted from when the sky is on screen', startAt > 1100, `${startAt} ms`);
+        check('tour: no console errors', errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+    {   // any input stops it at once and leaves the view where it is; the idle clock restarts
+        const { ctx, page } = await open(`intro=0&tour=1&${T}`);
+        await page.waitForFunction(() => document.querySelector('[data-sky="frames"] button[aria-pressed="true"]')?.textContent?.trim() !== 'FLOAT', null, { timeout: 8000 });
+        const at = await pressed(page);
+        await page.mouse.click(1100, 300);                      // a tap on empty sky
+        const after = await watchFrames(page, 1400);            // shorter than the quiet time, so nothing may move yet
+        check('tour: a tap stops it at once (the view stays where it was)', after.length === 1 && after[0].frame === at, `${at} then ${after.map((s) => s.frame).join(' > ')}`);
+        const resumed = await watchFrames(page, 3600);
+        check('tour: and it starts again after the quiet time, from where it stopped', resumed.length >= 2 && resumed[1].frame !== at, resumed.map((s) => s.frame).join(' > '));
+        await page.keyboard.press('ArrowRight');                // a key counts as input as well
+        const afterKey = await watchFrames(page, 1200);
+        check('tour: a key press stops it too', afterKey.length === 1, afterKey.map((s) => s.frame).join(' > '));
+        await ctx.close();
+    }
+    {   // the conditions that hold it back: Menu open, paused, scrubbed (keys), the Menu switch, an explicit frame, reduced motion
+        const { ctx, page } = await open(`intro=0&tour=1&${T}`);
+        await page.keyboard.press('m');                         // M opens the Menu: the tour stays put while it is open
+        const open1 = await watchFrames(page, 3800);
+        check('tour: not while the Menu is open', open1.length === 1, open1.map((s) => s.frame).join(' > '));
+        await page.keyboard.press('m');
+        await page.keyboard.press(' ');                         // pause
+        const paused = await watchFrames(page, 3600);
+        check('tour: not while time is paused', paused.length === 1, paused.map((s) => s.frame).join(' > '));
+        await page.keyboard.press(' '); await wait(page, 2400);
+        await page.keyboard.press('ArrowRight');                // the keys hold time away from now
+        const held = await watchFrames(page, 3600);
+        check('tour: not while time is turned away from now', held.length === 1, held.map((s) => s.frame).join(' > '));
+        await page.keyboard.press('n'); await wait(page, 2400);
+        await page.keyboard.press('m');
+        const sw = page.getByRole('switch', { name: /Auto tour/ });
+        check('menu: the Auto tour switch shows on', (await sw.getAttribute('aria-checked')) === 'true');
+        await sw.click();
+        await page.keyboard.press('Escape');
+        const off = await watchFrames(page, 4200);
+        check('tour: the Menu switch turns it off', off.length === 1, off.map((s) => s.frame).join(' > '));
+        check('tour: and the choice is remembered', /"tour":false/.test((await page.evaluate(() => localStorage.getItem('celestium.gl.settings.v1'))) ?? ''));
+        await page.goto(`${BASE}/?gl=1&intro=0&${T}`, { waitUntil: 'load' });                 // the same page without ?tour in the URL: what is stored decides
+        await page.waitForSelector('canvas[data-gl-ready="1"]', { timeout: 60000 });
+        const reloaded = await watchFrames(page, 4200);
+        check('tour: after a reload it is still off (no ?tour in the URL)', reloaded.length === 1);
+        await ctx.close();
+    }
+    {
+        const { ctx, page } = await open(`intro=0&frame=stand&${T}`);
+        const pinned = await watchFrames(page, 4200);
+        check('tour: an explicit ?frame= pins the view, so there is no tour', pinned.length === 1 && pinned[0].frame === 'stand', pinned.map((s) => s.frame).join(' > '));
+        await ctx.close();
+        const forced = await open(`intro=0&frame=stand&tour=1&${T}`);
+        const seq = await watchFrames(forced.page, 4200);
+        check('tour: ?tour=1 forces it on even then', seq.length >= 2, seq.map((s) => s.frame).join(' > '));
+        await forced.ctx.close();
+        const r = await open(`intro=0&tour=1&${T}`, { reduced: true });
+        const still = await watchFrames(r.page, 4800);
+        check('tour: never under prefers-reduced-motion', still.length === 1, still.map((s) => s.frame).join(' > '));
+        await r.ctx.close();
+    }
 }
 
 // ---- reduced motion ------------------------------------------------------------------------------------------

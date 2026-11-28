@@ -105,6 +105,12 @@ describe('parseGlParams', () => {
         expect(parseGlParams('?gl=1&tour=2').tour).toBeNull();
     });
 
+    it('tourMs=idle,dwell shortens the tour for tests and captures, and ignores nonsense', () => {
+        expect(parseGlParams('?gl=1').tourMs).toBeNull();
+        expect(parseGlParams('?gl=1&tourMs=1500,1200').tourMs).toEqual([1500, 1200]);
+        for (const bad of ['1500', '1500,abc', '100,1200', '1500,1200,3', '']) expect(parseGlParams(`?gl=1&tourMs=${bad}`).tourMs).toBeNull();
+    });
+
     it('frameSet says whether the URL chose a frame, which pins the view', () => {
         expect(parseGlParams('?gl=1').frameSet).toBe(false);
         for (const f of ['float', 'stand', 'dial']) expect(parseGlParams(`?gl=1&frame=${f}`).frameSet).toBe(true);
