@@ -1,9 +1,11 @@
 // Interaction checks for the GPU landing, driven through Edge with real pointer events, plus the frames for the
 // evidence sheets: scrub (8 frames while dragging the Earth, then the snap back), tilt (the Dial-to-Stand orbit),
-// the ignition (a frame every 350 ms), the frame chips, double-tap reset, reduced motion.
-//   node scripts/capture/interact.mjs [--base http://localhost:5199] [--out ../docs/capture/t6] [--only ignition,scrub,tilt,frozen,menu,keys,tour,moon,credits,title,reduced]
+// the ignition (a frame every 350 ms), the frame chips, double-tap reset, the planets (Wave B: where they are, the Menu's
+// Wanderers, the highlight, YEAR, mirrored, keyboard, a phone), reduced motion.
+//   node scripts/capture/interact.mjs [--base http://localhost:5199] [--out ../docs/capture/t6] [--only ignition,scrub,tilt,frozen,menu,keys,tour,moon,credits,planets,title,reduced]
 // Prints PASS / FAIL per check and exits 1 if any failed. Stills go to the out folder (gitignored).
 import { chromium } from 'playwright-core';
+import * as Astronomy from 'astronomy-engine';
 import path from 'node:path';
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -484,6 +486,211 @@ if (want('title')) {
             check(`${tag}: one line`, Math.abs(a.t - b.t) <= 2 && b.l >= a.r - 1, `tops ${a.t.toFixed(0)} and ${b.t.toFixed(0)}`);
             check(`${tag}: centred as a whole`, Math.abs((a.l + b.r) / 2 - w / 2) <= 1.5, `centre ${((a.l + b.r) / 2).toFixed(1)} of ${w / 2}`);
         }
+        await ctx.close();
+    }
+}
+
+// ---- planets (Wave B): the five on the ring, the Menu's Wanderers, the highlight ----------------------------------------------
+// The oracle is this script's own: astronomy-engine in Node, its own copy of the 13 sectors and its own projection of the
+// published view, so a planet drawn in the wrong place (mirrored, a frame off, the wrong equinox) or listed wrongly fails here.
+const PLANETS = ['Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn'];
+const SECTORS = [['Aries', 29], ['Taurus', 54], ['Gemini', 90], ['Cancer', 118], ['Leo', 138], ['Virgo', 174], ['Libra', 218], ['Scorpius', 241], ['Ophiuchus', 248], ['Sagittarius', 266], ['Capricornus', 299], ['Aquarius', 327], ['Pisces', 351]];
+const norm360 = (x) => ((x % 360) + 360) % 360;
+const signed180 = (x) => ((x % 360) + 540) % 360 - 180;
+const eclLon = (name, ms) => norm360(Astronomy.Ecliptic(Astronomy.GeoVector(name, new Date(ms), true)).elon);
+const sectorOf = (lon) => (lon < 29 ? 'Pisces' : SECTORS.filter(([, from]) => lon >= from).pop()[0]);
+const retroAt = (name, ms) => signed180(eclLon(name, ms + 43200e3) - eclLon(name, ms - 43200e3)) < 0;
+const projectP = (vp, p, w, h) => {
+    const c = [0, 1, 2, 3].map((i) => vp[i] * p[0] + vp[4 + i] * p[1] + vp[8 + i] * p[2] + vp[12 + i]);
+    return [((c[0] / c[3] + 1) / 2) * w, ((1 - c[1] / c[3]) / 2) * h];
+};
+const ringXY = (b, lon) => projectP(b.vp, [b.ring.R * Math.cos((lon * Math.PI) / 180), b.ring.R * Math.sin((lon * Math.PI) / 180), 0], b.w, b.h);
+const wanderRows = (page) => page.locator('[data-wanderer]').evaluateAll((els) => els.map((e) => ({ name: e.dataset.wanderer, text: e.innerText.replace(/\s+/g, ' ').trim(), aria: e.getAttribute('aria-label') ?? '' })));
+const openMenu = async (page) => { await page.locator('[data-sky="menu-button"]').click(); await page.locator('[data-wanderer]').first().waitFor(); };
+const planetByName = (b, n) => b.planets.find((p) => p.n === n);
+const labelOf = (b, n) => b.labels.find((l) => l.n === n.toUpperCase());
+// Does a Menu row say what the sky says at ms? Constellation, AU to the hundredth, light-minutes, the sky and the angle, magnitude, retro.
+function rowFault(row, ms) {
+    const name = row.name, date = new Date(ms);
+    const geo = Astronomy.GeoVector(name, date, true).Length(), mag = Astronomy.Illumination(name, date).mag, el = Astronomy.Elongation(name, date);
+    const t = row.text;
+    const au = /(\d+\.\d\d) AU/.exec(t), lm = /(\d+\.\d) light-min/.exec(t), mg = /mag ([+−])(\d\.\d)/.exec(t), sky = /(Morning|Evening) sky, (\d+)° from the Sun/.exec(t);
+    if (!new RegExp(sectorOf(eclLon(name, ms)), 'i').test(t)) return `constellation: want ${sectorOf(eclLon(name, ms))}, row says "${t}"`;
+    if (!au || Math.abs(+au[1] - geo) > 0.011) return `AU: want ${geo.toFixed(3)}, row says ${au?.[1]}`;
+    if (!lm || Math.abs(+lm[1] - geo * 8.3167) > 0.11) return `light-min: want ${(geo * 8.3167).toFixed(2)}, row says ${lm?.[1]}`;
+    if (!mg || Math.abs((mg[1] === '+' ? 1 : -1) * +mg[2] - mag) > 0.11) return `magnitude: want ${mag.toFixed(2)}, row says ${mg?.[0]}`;
+    if (!sky || sky[1].toLowerCase() !== el.visibility || Math.abs(+sky[2] - el.elongation) > 1) return `sky: want ${el.visibility} ${el.elongation.toFixed(1)}, row says ${sky?.[0]}`;
+    if (/retro/i.test(t) !== retroAt(name, ms)) return `retrograde: want ${retroAt(name, ms)}, row says "${t}"`;
+    if (!row.aria.startsWith(name) || !/Show on the ring/.test(row.aria)) return `name: "${row.aria}"`;
+    return '';
+}
+if (want('planets')) {
+    const T0 = '2026-11-29T12:00:00Z', MS0 = Date.parse(T0);
+
+    // where they are, and what the Menu lists, at a pinned instant (Float, 1280x800, no sway so positions can be compared)
+    {
+        const { ctx, page, errors } = await open(`intro=0&cap=1&t=${T0}`, { reduced: true });
+        await wait(page, 1500);
+        const b = await bodies(page);
+        check('planets: the five are in the published geometry, nearest the Sun first, at the instant on screen', b.planets?.map((p) => p.n).join() === PLANETS.join() && b.t === MS0, `${b.planets?.map((p) => p.n).join()} at ${b.t}`);
+        const lonErr = Math.max(...b.planets.map((p) => Math.abs(signed180(p.lon - eclLon(p.n, MS0)))));
+        check('planets: their longitudes are astronomy-engine\'s at that instant (to the 0.1 degree they are published to)', lonErr < 0.06, `worst ${lonErr.toFixed(3)} deg`);
+        const posErr = Math.max(...b.planets.map((p) => { const [x, y] = ringXY(b, eclLon(p.n, MS0)); return Math.hypot(p.x - x, p.y - y); }));
+        check('planets: on the screen where this script projects that longitude on the ring with the published view', posErr < 1.5, `worst ${posErr.toFixed(2)} px`);
+        const [sx, sy] = ringXY(b, norm360(Astronomy.SunPosition(new Date(MS0)).elon));
+        check('planets: and the same projection puts the Sun where it is drawn (one convention for the Sun and the planets)', Math.hypot(b.sun.x - sx, b.sun.y - sy) < 1.5, `Sun ${b.sun.x},${b.sun.y} against ${sx.toFixed(1)},${sy.toFixed(1)}`);
+        check('planets: all five are drawn here, each with its name on the page', b.planets.every((p) => p.v === 1) && PLANETS.every((n) => labelOf(b, n)?.v === 1), JSON.stringify(PLANETS.map((n) => [n, planetByName(b, n).v, labelOf(b, n)?.v])));
+        const r = (n) => planetByName(b, n).r;
+        check('planets: Venus and Jupiter are drawn clearly larger than Mercury, Mars and Saturn', Math.min(r('Venus'), r('Jupiter')) > 1.2 * Math.max(r('Mercury'), r('Mars'), r('Saturn')), JSON.stringify(PLANETS.map((n) => [n, r(n)])));
+        await page.screenshot({ path: path.join(OUT, 'planets-default.png') });
+
+        await openMenu(page);
+        const rows = await wanderRows(page);
+        check('planets: the Menu lists five rows, Mercury to Saturn', rows.map((x) => x.name).join() === PLANETS.join(), rows.map((x) => x.name).join());
+        const faults = rows.map((x) => rowFault(x, MS0)).filter(Boolean);
+        check('planets: each row says what the sky says at that instant: constellation, AU, light-minutes, morning or evening and the angle, magnitude, retro (Saturn only today)', faults.length === 0 && rows.filter((x) => /retro/i.test(x.text)).map((x) => x.name).join() === 'Saturn', faults.join(' | ') || rows.find((x) => x.name === 'Saturn')?.text);
+        await page.screenshot({ path: path.join(OUT, 'planets-menu.png') });
+        check('planets: no console errors', errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+
+    // the Menu follows the instant on screen: YEAR runs from the pinned time (retrograde loops along the ring), then the pause holds it
+    {
+        const { ctx, page, errors } = await open(`intro=0&cap=1&t=${T0}`);
+        await wait(page, 1200);
+        await page.locator('[data-sky="controls"] button', { hasText: 'YEAR' }).click();
+        const series = [], stop = MS0 + 150 * 864e5;
+        for (let i = 0; i < 500; i++) {
+            const b = await bodies(page);
+            if (b.planets && (!series.length || series[series.length - 1].t !== b.t)) series.push({ t: b.t, lon: b.planets.map((p) => p.lon) });
+            if (b.t >= stop) break;
+            await wait(page, 110);
+        }
+        const r1 = (x) => Math.round(x * 10) / 10;                        // the geometry is published to a tenth of a degree: Saturn's station (0.01 degree a day) is below that, so it is not asserted
+        const changes = (xs) => { let n = 0, prev = 0; for (const d of xs) { const s = Math.abs(d) < 0.05 ? 0 : Math.sign(d); if (s !== 0 && prev !== 0 && s !== prev) n++; if (s !== 0) prev = s; } return n; };
+        const observed = PLANETS.map((_, k) => changes(series.slice(1).map((s, i) => signed180(s.lon[k] - series[i].lon[k]))));
+        const expected = PLANETS.map((n) => changes(series.slice(1).map((s, i) => signed180(r1(eclLon(n, s.t)) - r1(eclLon(n, series[i].t))))));
+        const worst = Math.max(...series.map((s) => Math.max(...s.lon.map((l, k) => Math.abs(signed180(l - eclLon(PLANETS[k], s.t)))))));
+        check('planets: under YEAR every sample is astronomy-engine\'s longitude at the instant it was drawn', worst < 0.06, `${series.length} samples, worst ${worst.toFixed(3)} deg`);
+        check('planets: under YEAR the planets reverse along the ring where they do in the sky: Mercury, Mars and Jupiter twice each (their retrograde loops), Venus never', [0, 2, 3].every((k) => observed[k] === 2 && expected[k] === 2) && observed[1] === 0 && expected[1] === 0, `observed ${observed.join()} expected ${expected.join()} over ${series.length} samples to ${new Date(series[series.length - 1].t).toISOString().slice(0, 10)}`);
+        await page.locator('[data-sky="controls"] button[aria-label="Pause"]').click();
+        await wait(page, 700);
+        const held = await bodies(page);
+        await openMenu(page);
+        const rows = await wanderRows(page);
+        const faults = rows.map((x) => rowFault(x, held.t)).filter(Boolean);
+        check('planets: paused after YEAR, the Menu says what the sky says at the held instant, not now', held.t > MS0 + 140 * 864e5 && faults.length === 0, `${new Date(held.t).toISOString().slice(0, 10)}: ${faults.join(' | ')}`);
+        check('planets: no console errors (YEAR)', errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+
+    // the highlight: a row closes the Menu and holds that planet on the ring; a crowd gives way to it; reduced motion does not pulse
+    {
+        const { ctx, page, errors } = await open(`intro=0&cap=1&t=${T0}`);
+        await wait(page, 1200);
+        await openMenu(page);
+        await page.locator('[data-wanderer="Mars"]').click();
+        await wait(page, 500);
+        const b = await bodies(page);
+        check('planets: choosing a row closes the Menu and gives the focus back to the Menu button', (await page.locator('#sky-menu').count()) === 0 && (await page.evaluate(() => document.activeElement?.getAttribute('data-sky'))) === 'menu-button');
+        check('planets: and rings that planet, with its name held on', planetByName(b, 'Mars').hi > 0.8 && labelOf(b, 'Mars').v === 1 && PLANETS.filter((n) => planetByName(b, n).hi > 0).join() === 'Mars', JSON.stringify(b.planets.map((p) => [p.n, p.hi])));
+        const his = [];
+        for (let i = 0; i < 16; i++) { his.push(planetByName(await bodies(page), 'Mars').hi); await wait(page, 100); }   // 2 s or so: well before it fades out at 4.5 s
+        check('planets: it breathes gently while it is held (a slow pulse, never far from full)', Math.max(...his) <= 1 && Math.min(...his) > 0.8 && Math.max(...his) - Math.min(...his) > 0.02, `${Math.min(...his)} to ${Math.max(...his)}`);
+        await page.screenshot({ path: path.join(OUT, 'planets-highlight.png') });
+        await wait(page, 2400);
+        check('planets: after a few seconds the highlight is gone', planetByName(await bodies(page), 'Mars').hi === 0, `${planetByName(await bodies(page), 'Mars').hi}`);
+        check('planets: no console errors (highlight)', errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+    {
+        const { ctx, page, errors } = await open(`intro=0&cap=1&t=${T0}`, { reduced: true });
+        await wait(page, 1200);
+        await openMenu(page);
+        await page.locator('[data-wanderer="Mars"]').click();
+        await wait(page, 300);
+        const his = [];
+        for (let i = 0; i < 30; i++) { his.push(planetByName(await bodies(page), 'Mars').hi); await wait(page, 100); }
+        check('planets: with reduced motion the highlight is steady at full strength: no pulse, no fade', his.every((h) => h === 1), `${Math.min(...his)} to ${Math.max(...his)}`);
+        await wait(page, 1500);
+        check('planets: and then it is off', planetByName(await bodies(page), 'Mars').hi === 0);
+        check('planets: no console errors (reduced motion)', errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+    {   // Venus and Jupiter 0.04 degrees apart (10 November 2028): the dimmer one's name gives way, unless it is the one chosen
+        const { ctx, page, errors } = await open('intro=0&cap=1&t=2028-11-10T17:00:00Z', { reduced: true });
+        await wait(page, 1500);
+        const b = await bodies(page);
+        check('planets: two planets 0.04 degrees apart: Venus\'s name shows and Jupiter\'s (the dimmer) gives way', labelOf(b, 'Venus').v === 1 && labelOf(b, 'Jupiter').v === 0 && planetByName(b, 'Venus').v === 1 && planetByName(b, 'Jupiter').v === 1, JSON.stringify([labelOf(b, 'Venus'), labelOf(b, 'Jupiter')]));
+        await page.screenshot({ path: path.join(OUT, 'planets-conjunction.png') });
+        await openMenu(page);
+        await page.locator('[data-wanderer="Jupiter"]').click();
+        await wait(page, 700);
+        const c = await bodies(page);
+        check('planets: chosen from the Menu, Jupiter\'s name shows and Venus\'s gives way', labelOf(c, 'Jupiter').v === 1 && labelOf(c, 'Venus').v === 0, JSON.stringify([labelOf(c, 'Venus'), labelOf(c, 'Jupiter')]));
+        await page.screenshot({ path: path.join(OUT, 'planets-conjunction-chosen.png') });
+        check('planets: no console errors (conjunction)', errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+    {   // Mercury 5 degrees from the Sun (10 November 2028 again): inside its glow its name is left out
+        const { ctx, page } = await open('intro=0&cap=1&t=2028-11-10T17:00:00Z', { reduced: true });
+        await wait(page, 1500);
+        const b = await bodies(page);
+        const sunDist = Math.hypot(planetByName(b, 'Mercury').x - b.sun.x, planetByName(b, 'Mercury').y - b.sun.y);
+        check('planets: a planet inside the Sun\'s glow leaves its name out rather than collide with it', sunDist < b.sun.glow && labelOf(b, 'Mercury').v === 0 && planetByName(b, 'Mercury').v === 1, `${sunDist.toFixed(1)} px from the Sun, glow ${b.sun.glow}`);
+        await ctx.close();
+    }
+    {   // mirrored: the picture flipped about the dial's centre line, every planet where the mirrored view puts its longitude
+        const phys = await open(`intro=0&cap=1&t=${T0}`, { reduced: true }); await wait(phys.page, 1500);
+        const mir = await open(`intro=0&cap=1&t=${T0}&hand=mirror`, { reduced: true }); await wait(mir.page, 1500);
+        const p = await bodies(phys.page), m = await bodies(mir.page);
+        const flip = Math.max(...PLANETS.map((n) => Math.abs(planetByName(p, n).x + planetByName(m, n).x - 2 * m.ring.cx)));
+        const same = Math.max(...PLANETS.map((n) => Math.abs(planetByName(p, n).y - planetByName(m, n).y)));
+        const posErr = Math.max(...m.planets.map((q) => { const [x, y] = ringXY(m, eclLon(q.n, MS0)); return Math.hypot(q.x - x, q.y - y); }));
+        check('planets: mirrored, each planet is the physical picture flipped about the dial centre, at the same height', m.mirror === 1 && flip < 3 && same < 3, `flip ${flip.toFixed(2)} px, height ${same.toFixed(2)} px`);
+        check('planets: and where the mirrored view projects its longitude', posErr < 1.5, `worst ${posErr.toFixed(2)} px`);
+        check('planets: and every name is on the page and the right way round (text is never mirrored)', PLANETS.every((n) => labelOf(m, n)?.v === 1) && (await mir.page.evaluate(() => [...document.querySelectorAll('[data-gl="labels"] span')].filter((s) => /^(MERCURY|VENUS|MARS|JUPITER|SATURN)/.test(s.textContent)).every((s) => !/scaleX\(-1\)|scale\(-1/.test(s.style.transform)))));
+        await mir.page.screenshot({ path: path.join(OUT, 'planets-mirrored.png') });
+        check('planets: no console errors (mirrored)', phys.errors.length + mir.errors.length === 0, [...phys.errors, ...mir.errors].join(' | '));
+        await phys.ctx.close(); await mir.ctx.close();
+    }
+    {   // keyboard: Arrow keys move through the rows in order, each is named and shows a focus ring, Enter chooses and the focus returns
+        const { ctx, page, errors } = await open(`intro=0&cap=1&t=${T0}`);
+        await wait(page, 1200);
+        await page.locator('[data-sky="menu-button"]').focus();
+        await page.keyboard.press('Enter');
+        await page.locator('[data-wanderer]').first().waitFor();
+        const seen = [], active = () => page.evaluate(() => { const a = document.activeElement; const cs = a ? getComputedStyle(a) : null; return { w: a?.getAttribute('data-wanderer') ?? null, name: a?.getAttribute('aria-label') ?? '', ring: !!cs && cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) >= 2 }; });
+        for (let i = 0; i < 16 && seen.length < PLANETS.length; i++) {
+            await page.keyboard.press('ArrowDown');
+            const a = await active();
+            if (a.w) seen.push(a);
+        }
+        check('planets: the Arrow keys reach all five rows in order', seen.map((s) => s.w).join() === PLANETS.join(), seen.map((s) => s.w).join());
+        check('planets: each row has a name for a screen reader that starts with the planet, and shows a focus ring', seen.every((s, i) => s.name.startsWith(PLANETS[i]) && s.ring), JSON.stringify(seen.map((s) => [s.w, s.ring])));
+        await page.keyboard.press('Enter');
+        await wait(page, 500);
+        const b = await bodies(page);
+        check('planets: Enter on Saturn closes the Menu, rings Saturn and returns the focus to the Menu button', (await page.locator('#sky-menu').count()) === 0 && planetByName(b, 'Saturn').hi > 0.8 && (await page.evaluate(() => document.activeElement?.getAttribute('data-sky'))) === 'menu-button', `hi ${planetByName(b, 'Saturn').hi}`);
+        check('planets: no console errors (keyboard)', errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+    {   // a phone crops the ring at the sides in every view: a chosen planet beyond the edge has its name stand at the edge, pointing the way
+        const { ctx, page, errors } = await open(`intro=0&cap=1&t=${T0}`, { w: 390, h: 844, dpr: 2, reduced: true });
+        await wait(page, 1500);
+        const b = await bodies(page);
+        const off = PLANETS.filter((n) => planetByName(b, n).v === 0 && (planetByName(b, n).x < 0 || planetByName(b, n).x > b.w));
+        check('planets: on a phone some planets are beyond the cropped ring at this time', off.length >= 2, off.join());
+        const pick = off.find((n) => planetByName(b, n).x > b.w) ?? off[0];
+        await openMenu(page);
+        await page.locator(`[data-wanderer="${pick}"]`).click();
+        await wait(page, 700);
+        const c = await bodies(page);
+        const l = labelOf(c, pick);
+        const arrow = await page.evaluate((n) => [...document.querySelectorAll('[data-gl="labels"] span')].find((s) => s.textContent.includes(n))?.textContent ?? '', pick.toUpperCase());
+        check(`planets: choosing ${pick}, beyond the edge, stands its name at the edge with an arrow, inside the margin and on screen`, l.v === 1 && /[◂▸]/.test(arrow) && l.x - l.w / 2 >= 12 && l.x + l.w / 2 <= c.w - 12, `${arrow} ${JSON.stringify(l)}`);
+        await page.screenshot({ path: path.join(OUT, 'planets-edge.png') });
+        check('planets: no console errors (phone)', errors.length === 0, errors.join(' | '));
         await ctx.close();
     }
 }
