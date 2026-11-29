@@ -46,6 +46,21 @@ describe('planetPositions', () => {
         }
     });
 
+    it('works magnitude out with the formulas of Illumination() (which it does not call, to keep it out of the main chunk): equal to nine decimals over years, Venus\'s thin crescent and Saturn\'s ring open and edge-on included', () => {
+        const venusConj = Astronomy.SearchRelativeLongitude(Astronomy.Body.Venus, 0, at('2026-01-01T00:00:00Z')).date;
+        expect(Astronomy.Illumination(Astronomy.Body.Venus, venusConj).phase_angle, 'the thin-crescent branch is exercised').toBeGreaterThan(163.6);
+        expect(Math.abs(Astronomy.Illumination(Astronomy.Body.Saturn, at('2025-03-23T00:00:00Z')).ring_tilt ?? 99), 'the rings are edge-on').toBeLessThan(1);
+        expect(Math.abs(Astronomy.Illumination(Astronomy.Body.Saturn, at('2032-01-01T00:00:00Z')).ring_tilt ?? 0), 'and wide open').toBeGreaterThan(15);
+        const dates = [
+            ...Array.from({ length: 150 }, (_, k) => plus(at('2024-01-01T00:00:00Z'), k * 9)),
+            ...[-6, -3, 0, 3, 6].map(k => plus(venusConj, k)),
+            at('2025-03-23T00:00:00Z'), at('2017-09-01T00:00:00Z'), at('2032-01-01T00:00:00Z'), at('1999-06-01T00:00:00Z'), at('2060-06-01T00:00:00Z'),
+        ];
+        for (const d of dates) for (const n of PLANET_NAMES) {
+            expect(pos(n, d).mag, `${n} ${d.toISOString()}`).toBeCloseTo(Astronomy.Illumination(BODY[n], d).mag, 9);
+        }
+    });
+
     it('agrees with a route that shares no code with it (RA and Dec of date, then the obliquity)', () => {
         for (const d of DATES) for (const n of PLANET_NAMES) {
             const err = Math.abs(signed(pos(n, d).lon - lonFromRaDec(BODY[n], d)));

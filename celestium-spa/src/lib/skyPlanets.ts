@@ -47,13 +47,47 @@ export interface Wanderer extends PlanetPos {
 
 const eclipticLon = (name: PlanetName, date: Date): number => norm360(Astronomy.Ecliptic(Astronomy.GeoVector(BODY[name], date, true)).elon);
 
+// Visual magnitude by the same formulas astronomy-engine's Illumination() uses (Mallama and Hilton for Mercury and Venus,
+// Schlyter's for Saturn with its rings), worked out here and not by calling it: Illumination() also carries the Sun's and
+// the Moon's, and because the HUD shares astronomy-engine's one module, importing it adds 0.7 kB gzip to the main chunk
+// that this lazy path would otherwise not cost. skyPlanets.test.ts holds the two equal to nine decimals.
+const MAG_POLY: Record<Exclude<PlanetName, 'Saturn'>, readonly [number, number, number, number]> = {
+    Mercury: [-0.60, 4.98, -4.88, 3.02],
+    Venus: [-4.47, 1.03, 0.57, 0.13],
+    Mars: [-1.52, 1.60, 0, 0],
+    Jupiter: [-9.40, 0.50, 0, 0],
+};
+const VENUS_THIN_CRESCENT_DEG = 163.6;
+const VENUS_THIN_CRESCENT: readonly [number, number, number, number] = [0.98, -1.02, 0, 0];
+
+function magnitude(name: PlanetName, date: Date): number {
+    const hc = Astronomy.HelioVector(BODY[name], date);                       // Sun to planet
+    const ec = Astronomy.HelioVector(Astronomy.Body.Earth, date);             // Sun to Earth
+    const gc = new Astronomy.Vector(hc.x - ec.x, hc.y - ec.y, hc.z - ec.z, hc.t);
+    const helio = hc.Length(), geo = gc.Length();
+    const phase = Math.acos(Math.min(1, Math.max(-1, (gc.x * hc.x + gc.y * hc.y + gc.z * hc.z) / (helio * geo)))) / RAD;   // at the planet, between the Sun and the Earth
+    let mag: number;
+    if (name === 'Saturn') {                                                  // the rings: brighter the more open they are to us
+        const e = Astronomy.Ecliptic(gc);
+        const ir = 28.06 * RAD, node = (169.51 + 3.82e-5 * hc.t.tt) * RAD;
+        const tilt = Math.asin(Math.sin(e.elat * RAD) * Math.cos(ir) - Math.cos(e.elat * RAD) * Math.sin(ir) * Math.sin(e.elon * RAD - node));
+        const s = Math.sin(Math.abs(tilt));
+        mag = -9.0 + 0.044 * phase + s * (-2.6 + 1.2 * s);
+    } else {
+        const [c0, c1, c2, c3] = name === 'Venus' && phase >= VENUS_THIN_CRESCENT_DEG ? VENUS_THIN_CRESCENT : MAG_POLY[name];
+        const x = phase / 100;
+        mag = c0 + x * (c1 + x * (c2 + x * c3));
+    }
+    return mag + 5 * Math.log10(helio * geo);
+}
+
 // Where each planet is, and how bright: the part the ring needs every frame.
 export function planetPositions(date: Date): PlanetPos[] {
     return PLANET_NAMES.map(name => {
         const v = Astronomy.GeoVector(BODY[name], date, true);
         const e = Astronomy.Ecliptic(v);
         const distAu = v.Length();
-        return { name, lon: norm360(e.elon), lat: e.elat, distAu, lightMin: distAu * LIGHT_MIN_PER_AU, mag: Astronomy.Illumination(BODY[name], date).mag };
+        return { name, lon: norm360(e.elon), lat: e.elat, distAu, lightMin: distAu * LIGHT_MIN_PER_AU, mag: magnitude(name, date) };
     });
 }
 
