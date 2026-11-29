@@ -21,6 +21,9 @@ import { pickTarget } from '../lib/skyPick';
 import { dragBy, grab, initialScrub, isScrubbed, pxToMs, release, SCRUB, stepScrub } from '../lib/skyScrub';
 import type { ScrubState } from '../lib/skyScrub';
 import { moonGlyph } from '../lib/skyMoonGlyph';
+import { HIGHLIGHT_MS, highlightLevel } from '../lib/skyPlanetLook';
+import { planetMemo, wanderersAt } from '../lib/skyPlanets';
+import type { PlanetName, Wanderer } from '../lib/skyPlanets';
 import { initialSpin, stepSpin } from '../lib/skySpin';
 import { idleKeyHold, stepKeyHold } from '../lib/skyTimeKeys';
 import { initialTour, stepTour } from '../lib/skyTour';
@@ -43,6 +46,8 @@ import { attachKeys } from './keys';
 import type { Keys } from './keys';
 import { Labels } from './labels';
 import { PerfMonitor } from './perf';
+import { planetDraws, planetFrames, planetLabels } from './planets';
+import type { PlanetFrame } from './planets';
 import { Scene } from './scene';
 import type { SceneState } from './scene';
 
@@ -70,6 +75,8 @@ export interface GlHandle extends SkyRenderer {
     readonly getUi: () => GlUiState;
     setSetting<K extends keyof GlSettings>(key: K, value: GlSettings[K]): void;
     readonly subscribe: (listener: () => void) => () => void;
+    wanderers(): Wanderer[];                 // the five planets at the instant on screen (a scrub or a pause included): the Menu's Wanderers
+    highlight(name: PlanetName): void;       // a Menu row was chosen: ring that planet and hold its name for a few seconds
 }
 
 const READY_TIMEOUT_MS = 6000;
@@ -121,7 +128,10 @@ class Renderer implements GlHandle {
     private rects: Rect[] = [];
     private sunDim = 1;
     // The ephemeris, asked again only when the time has moved a quarter of a second (lib/skyMemo.ts): a good share of a phone's frame otherwise.
-    private readonly astro = { earth: memoByTime(earthOrientation), sun: memoByTime(sunDirection), moon: memoByTime(moonState), skyRot: memoByTime(eqjToScene), gal: memoByTime(galacticToScene) };
+    private readonly astro = { earth: memoByTime(earthOrientation), sun: memoByTime(sunDirection), moon: memoByTime(moonState), skyRot: memoByTime(eqjToScene), gal: memoByTime(galacticToScene), planets: planetMemo() };
+    private hl: { name: PlanetName; t0: number } | null = null;     // the planet the Menu asked to show, and when
+    private wan: { key: number; rows: Wanderer[] } = { key: NaN, rows: [] };
+    private planetNow: PlanetFrame[] = [];                           // this frame's planets, for the labels and the published geometry
     private fitKey = '';
     private fitWant: Framing | null = null;                     // the solver's answer for the last camera, reused until the camera moves
     private fit: { ppu: number; cy: number } | null = null;   // the Earth's size and place, eased so a solver step never shows
@@ -359,6 +369,15 @@ class Renderer implements GlHandle {
         return () => { this.listeners.delete(listener); };
     };
 
+    // The same array for as long as the instant on screen is in the same second, so the Menu can read it as a store.
+    wanderers(): Wanderer[] {
+        const ms = this.lastMs || Date.now(), key = Math.floor(ms / 1000);
+        if (key !== this.wan.key) this.wan = { key, rows: wanderersAt(new Date(ms)) };
+        return this.wan.rows;
+    }
+
+    highlight(name: PlanetName): void { this.hl = { name, t0: performance.now() }; }
+
     resize(width: number, height: number, dpr: number): void {
         const w = Math.max(1, width), h = Math.max(1, height);
         if (w !== this.cssW || h !== this.cssH) { this.heading = null; this.fit = null; this.fitKey = ''; this.rects = overlayRects(w, h); }   // the heading depends on the layout
@@ -440,6 +459,18 @@ class Renderer implements GlHandle {
         const sun = project(view.vp, sunPos, w, h);
         this.sunDim = glareDim(distanceToRects(sun.x, sun.y, this.rects), SUN_GLOW * f.ppu);
 
+        // The wanderers: on the ring at their true longitude, projected like the Sun. A highlight from the Menu runs its few seconds here.
+        const hlAge = this.hl ? performance.now() - this.hl.t0 : 0;
+        if (this.hl && hlAge >= HIGHLIGHT_MS) this.hl = null;
+        const earthAt = project(view.vp, [0, 0, 0], w, h);
+        this.planetNow = planetFrames(this.astro.planets(frame.date), {
+            vp: view.vp, eye: view.eye, dist: view.dist, R, w, h, rects: this.rects,
+            earth: { x: earthAt.x, y: earthAt.y, r: (h / 2) / (view.dist * Math.tan((view.fovYDeg * Math.PI) / 360)) },
+            sun: { x: sun.x, y: sun.y, glow: SUN_GLOW * f.ppu },
+            reveal: parts.ring,
+            highlight: this.hl ? { name: this.hl.name, level: highlightLevel(hlAge, frame.reduced) } : null,
+        });
+
         return {
             ...view,
             cssW: w, cssH: h, cx: f.cx, cy: f.cy, rz: f.rz,
@@ -448,6 +479,7 @@ class Renderer implements GlHandle {
             moonPos, moonRot: moon.matrix, moonRadius: MOON_EARTH_RATIO, earthshine: moon.earthshine,
             skyRot: this.astro.skyRot(frame.date), sceneToGal,
             ringRadius: R, moonRingRadius: f.moonRingRadius, sunLon: frame.sky.sunLon, sunSector: sectorAt(frame.sky.sunLon),
+            planets: planetDraws(this.planetNow),
             timeSec: frame.reduced ? 0 : frame.tSec, cloudSpin: frame.reduced ? 0 : frame.tSec * 1.5e-4,
             twinkle: !frame.reduced,
             fx: { sun: this.sunDim * parts.sun, ring: parts.ring, moon: parts.moon, stars: parts.stars, milkyWay: parts.milkyWay, earth: parts.earth, lights: parts.lights, atmosphere: parts.atmosphere },
@@ -497,8 +529,9 @@ class Renderer implements GlHandle {
         const dm = Math.hypot(s.eye[0] - s.moonPos[0], s.eye[1] - s.moonPos[1], s.eye[2] - s.moonPos[2]);
         const r1 = (x: number) => Math.round(x * 10) / 10;
         const r5 = (x: number) => Math.round(x * 1e5) / 1e5;
+        const r2 = (x: number) => Math.round(x * 100) / 100;
         this.o.canvas.dataset.glBodies = JSON.stringify({
-            w: this.cssW, h: this.cssH, mirror: this.settings.mirror ? 1 : 0,
+            w: this.cssW, h: this.cssH, mirror: this.settings.mirror ? 1 : 0, t: this.lastMs,       // t: the instant on screen, epoch ms
             earth: { x: r1(e.x), y: r1(e.y), r: r1(ppu(s.dist)) },
             moon: { x: r1(m.x), y: r1(m.y), r: r1(ppu(dm) * s.moonRadius) },
             pin: { x: r1(pin.x), y: r1(pin.y), v: pinSeen ? 1 : 0 },
@@ -508,6 +541,7 @@ class Renderer implements GlHandle {
             rects: this.rects,
             pitch: r1(this.cam.pitch), swing: r1(this.swing.value),
             heading: this.heading && { yaw: this.heading.yawDeg, sunAz: this.heading.sunAzDeg, lit: Math.round(this.heading.lit * 100) / 100, bandLat: r1(this.heading.bandLatDeg) },
+            planets: this.planetNow.map(p => ({ n: p.name, lon: r1(p.lon), x: r1(p.x), y: r1(p.y), r: r1(p.look.core), g: r2(p.gain), hi: r2(p.hi), v: p.gain > 0.08 && !p.behindEarth ? 1 : 0 })),
             ringVis: this.scene.ringVisibility().ring,
             moonVis: this.scene.ringVisibility().moon,
             labels: this.labels.boxes().map(l => ({ n: l.name, x: r1(l.cx), y: r1(l.cy), w: r1(l.w), h: r1(l.h), v: l.visible ? 1 : 0 })),
@@ -544,6 +578,7 @@ class Renderer implements GlHandle {
             vp: s.vp, cssW: this.cssW, cssH: this.cssH, sunName: constellationAtLongitude(frame.sky.sunLon),
             dist: s.dist, ringRadius: s.ringRadius, opacity: 1, rects: this.rects, dtMs: frame.dtMs,
             moon: { x: body.moon.x, y: body.moon.y, r: body.moon.r, earth: body.earth, hidden: body.moon.hidden, glyph: moonGlyph(frame.sky.elong, this.o.params.lat) },
+            planets: planetLabels(this.planetNow),
             ...(ig ? { progress: (i: number, n: number) => labelProgress(ig.t, i, n) } : {}),
         });
         this.labels.setTitle(ig ? ig.parts.title : 0);

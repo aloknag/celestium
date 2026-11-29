@@ -23,11 +23,15 @@ import { BILLBOARD_VS } from './shaders/common';
 import { EARTH_FS } from './shaders/earth';
 import { LINES_FS, LINES_VS } from './shaders/lines';
 import { MOON_FS } from './shaders/moon';
+import { PLANETS_FS, PLANETS_VS, PLANET_HALO_REACH, PLANET_RING_PX } from './shaders/planets';
 import { BLUR_FS, BRIGHT_FS, COMPOSITE_FS, FULLSCREEN_VS } from './shaders/post';
 import { SKY_FS, STARS_FS, STARS_VS } from './shaders/sky';
 import { SUN_FS } from './shaders/sun';
 
 export interface Fx { sun: number; ring: number; moon: number; stars: number; milkyWay: number; earth: number; lights: number; atmosphere: number }
+
+// One wanderer to draw: where (on the ring, scene units), its colour and brightness, and its size on the screen (CSS px).
+export interface PlanetDraw { pos: Vec3; tint: Vec3; gain: number; coreCss: number; halo: number; hi: number }
 
 export interface SceneState {
     // camera
@@ -41,6 +45,7 @@ export interface SceneState {
     moonPos: Vec3; moonRot: Mat3; moonRadius: number; earthshine: number;
     skyRot: Mat3; sceneToGal: Mat3;
     ringRadius: number; moonRingRadius: number; sunLon: number; sunSector: [number, number];
+    planets: PlanetDraw[];                                    // the wanderers with any light to show, at most five
     // animation
     timeSec: number; cloudSpin: number; twinkle: boolean;
     fx: Fx;
@@ -57,7 +62,7 @@ const MW_GAIN = 0.5;
 const EXPOSURE = 1.0;
 const MASK_MOVE_PX = 0.25;          // the hairline's fade is judged again once the ring has moved this far on the screen (see updateMask)
 
-type Slot = 'sky' | 'stars' | 'earth' | 'moon' | 'sun' | 'lines' | 'bright' | 'blur' | 'composite';
+type Slot = 'sky' | 'stars' | 'earth' | 'moon' | 'sun' | 'planets' | 'lines' | 'bright' | 'blur' | 'composite';
 
 export class Scene {
     private readonly gl: WebGL2RenderingContext;
@@ -78,6 +83,9 @@ export class Scene {
     private readonly maskProbes: number[];                       // a dozen segments spread round both rings: where they are says whether the ring has moved
     private readonly maskSeen = { rects: null as Rect[] | null, w: 0, h: 0, R: 0, moonR: 0, at: new Float64Array(24) };   // what the last full mask update looked at
     private readonly tex = {} as Record<MapName, WebGLTexture>;
+    private readonly planetPos = new Float32Array(20);          // the planets' uniform arrays: five vec4 each, reused every frame
+    private readonly planetTint = new Float32Array(20);
+    private readonly planetShape = new Float32Array(20);
     private target: Target | null = null;
     private bloomA: Target | null = null;
     private bloomB: Target | null = null;
@@ -96,6 +104,7 @@ export class Scene {
         this.p.earth = createProgram(gl, 'earth', BILLBOARD_VS, EARTH_FS);
         this.p.moon = createProgram(gl, 'moon', BILLBOARD_VS, MOON_FS);
         this.p.sun = createProgram(gl, 'sun', BILLBOARD_VS, SUN_FS);
+        this.p.planets = createProgram(gl, 'planets', PLANETS_VS, PLANETS_FS);
         this.p.lines = createProgram(gl, 'lines', LINES_VS, LINES_FS);
         this.p.bright = createProgram(gl, 'bright', FULLSCREEN_VS, BRIGHT_FS);
         this.p.blur = createProgram(gl, 'blur', FULLSCREEN_VS, BLUR_FS);
@@ -391,6 +400,32 @@ export class Scene {
             this.billboard(p, s, s.sunPos, 1.0);
             gl.uniform1f(p.loc('uIntensity'), s.fx.sun);
             gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        }
+        if (s.planets.length > 0) {                                // the wanderers: one instanced draw, screen-sized discs at their depth on the ring
+            const p = this.p.planets;
+            const n = Math.min(5, s.planets.length);
+            for (let i = 0; i < n; i++) {
+                const q = s.planets[i];
+                const d = Math.hypot(s.eye[0] - q.pos[0], s.eye[1] - q.pos[1], s.eye[2] - q.pos[2]);
+                const halfCss = Math.max(q.coreCss * PLANET_HALO_REACH, PLANET_RING_PX + 8);
+                const o = i * 4;
+                this.planetPos.set(q.pos, o);
+                this.planetPos[o + 3] = halfCss * ((2 * d * tanHalf) / s.cssH);     // world units per CSS px at that depth
+                this.planetTint.set(q.tint, o);
+                this.planetTint[o + 3] = q.gain;
+                this.planetShape[o] = q.coreCss / halfCss;
+                this.planetShape[o + 1] = q.halo;
+                this.planetShape[o + 2] = q.hi;
+                this.planetShape[o + 3] = 1 / halfCss;
+            }
+            gl.useProgram(p.p);
+            gl.uniformMatrix4fv(p.loc('uVP'), false, s.vp);
+            gl.uniform3fv(p.loc('uRight'), s.right);
+            gl.uniform3fv(p.loc('uUp'), s.up);
+            gl.uniform4fv(p.loc('uPos'), this.planetPos);
+            gl.uniform4fv(p.loc('uTint'), this.planetTint);
+            gl.uniform4fv(p.loc('uShape'), this.planetShape);
+            gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
         }
         gl.disable(gl.DEPTH_TEST);
         gl.disable(gl.BLEND);
