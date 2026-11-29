@@ -1,0 +1,86 @@
+import * as Astronomy from 'astronomy-engine';
+import { constellationAtLongitude } from './sky';
+import { memoByTime } from './skyMemo';
+import type { Vec3 } from './vec';
+
+// The five wanderers as the GPU landing shows them: where each is on the ecliptic as seen from the Earth, how far, how
+// bright, and (for the Menu) how far from the Sun, in which sky, and whether it is running backwards. Pure, and on
+// astronomy-engine only. Longitudes are the true ecliptic of date with light time and aberration, so a planet sits
+// on the ring exactly where the Sun's own longitude (lib/sky.ts) would put it, and the two share one convention.
+
+export const PLANET_NAMES = ['Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn'] as const;
+export type PlanetName = (typeof PLANET_NAMES)[number];
+
+const BODY: Record<PlanetName, Astronomy.Body> = {
+    Mercury: Astronomy.Body.Mercury, Venus: Astronomy.Body.Venus, Mars: Astronomy.Body.Mars,
+    Jupiter: Astronomy.Body.Jupiter, Saturn: Astronomy.Body.Saturn,
+};
+
+export const LIGHT_MIN_PER_AU = 499.004783836 / 60;   // light-seconds in an AU (IAU), in minutes
+// The fastest planet seen from the Earth (Mercury) moves about 2.3 degrees a day: in a second that is 0.00003 degrees,
+// a thousandth of a pixel on the ring, so the GPU landing asks again only after this much model time (lib/skyMemo.ts).
+// Faster time (scrubbing, DAY, MONTH, YEAR) moves further than this every frame and is always computed afresh.
+export const PLANET_MEMO_MS = 1000;
+const HALF_DAY = 0.5;                               // the longitude rate is the change over one day, centred on the instant
+
+const RAD = Math.PI / 180;
+const DAY_MS = 86400e3;
+const norm360 = (x: number) => ((x % 360) + 360) % 360;
+const signed180 = (x: number) => ((x % 360) + 540) % 360 - 180;
+
+export interface PlanetPos {
+    name: PlanetName;
+    lon: number;        // geocentric ecliptic longitude of date, [0,360)
+    lat: number;        // geocentric ecliptic latitude, degrees
+    distAu: number;     // distance from the Earth, AU
+    lightMin: number;   // the same in light-minutes: how old the light is
+    mag: number;        // apparent visual magnitude (smaller is brighter)
+}
+
+export interface Wanderer extends PlanetPos {
+    constellation: string;   // the 13 IAU sectors of lib/sky.ts, Ophiuchus included
+    elong: number;           // angle from the Sun, 0..180
+    evening: boolean;        // east of the Sun, so it sets after it: the evening sky (else the morning sky)
+    rate: number;            // longitude change in degrees a day, negative when retrograde
+    retro: boolean;
+}
+
+const eclipticLon = (name: PlanetName, date: Date): number => norm360(Astronomy.Ecliptic(Astronomy.GeoVector(BODY[name], date, true)).elon);
+
+// Where each planet is, and how bright: the part the ring needs every frame.
+export function planetPositions(date: Date): PlanetPos[] {
+    return PLANET_NAMES.map(name => {
+        const v = Astronomy.GeoVector(BODY[name], date, true);
+        const e = Astronomy.Ecliptic(v);
+        const distAu = v.Length();
+        return { name, lon: norm360(e.elon), lat: e.elat, distAu, lightMin: distAu * LIGHT_MIN_PER_AU, mag: Astronomy.Illumination(BODY[name], date).mag };
+    });
+}
+
+// Everything the Menu says about each planet at the instant it shows: positions, plus the angle from the Sun, which
+// sky it is in, and the sign of the longitude rate (two more positions a planet, so not asked for every frame).
+export function wanderersAt(date: Date): Wanderer[] {
+    const sun = Astronomy.SunPosition(date);
+    const t = date.getTime();
+    const after = new Date(t + HALF_DAY * DAY_MS), before = new Date(t - HALF_DAY * DAY_MS);
+    return planetPositions(date).map(p => {
+        const dLon = signed180(p.lon - sun.elon);
+        const cos = Math.sin(p.lat * RAD) * Math.sin(sun.elat * RAD) + Math.cos(p.lat * RAD) * Math.cos(sun.elat * RAD) * Math.cos(dLon * RAD);
+        const rate = signed180(eclipticLon(p.name, after) - eclipticLon(p.name, before)) / (2 * HALF_DAY);
+        return {
+            ...p,
+            constellation: constellationAtLongitude(p.lon),
+            elong: Math.acos(Math.min(1, Math.max(-1, cos))) / RAD,
+            evening: dLon > 0,
+            rate,
+            retro: rate < 0,
+        };
+    });
+}
+
+// The planets' positions, asked again only when the time has moved by PLANET_MEMO_MS.
+export const planetMemo = (): ((date: Date) => PlanetPos[]) => memoByTime(planetPositions, PLANET_MEMO_MS);
+
+// Where on the ring (a unit vector in the scene's ecliptic frame, x toward the March equinox): on the plane
+// whatever the latitude, like the Sun, so the longitude is all the ring shows.
+export const planetDir = (lon: number): Vec3 => [Math.cos(lon * RAD), Math.sin(lon * RAD), 0];
