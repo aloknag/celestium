@@ -1,9 +1,11 @@
-// The GPU landing's part of the Menu: settings, keys and credits. It lives in the lazy chunk, so the default
+// The GPU landing's part of the Menu: settings, the Wanderers, keys and credits. It lives in the lazy chunk, so the default
 // landing never pays for it; Landing passes it to the Menu once the GPU scene is on screen. Each row is a
 // <li className="gl-root"> around a <div>: the classes inside come from the lazy stylesheet, scoped under .gl-root.
 import { useCallback, useSyncExternalStore } from 'react';
 import type { ReactElement, RefObject } from 'react';
 import type { GlSettings, GlUiState } from '../lib/glSettings';
+import type { Wanderer } from '../lib/skyPlanets';
+import { formatWanderer, wandererLabel } from '../lib/skyWanderers';
 import { CREDITS } from './credits';
 import type { GlHandle } from './renderer';
 
@@ -82,6 +84,57 @@ function Switch({ label, hint, checked, onChange }: { label: string; hint?: stri
     );
 }
 
+const NO_ROWS: Wanderer[] = [];
+const noop = (): void => undefined;
+const everySecond = (l: () => void): (() => void) => { const id = window.setInterval(l, 1000); return () => window.clearInterval(id); };
+
+// The five planets as the sky stands at the instant on screen (a scrub or a pause included), asked again each second while
+// the Menu is open. Choosing a row rings that planet on the sky for a few seconds and closes the Menu: the same way as
+// Escape, which also gives focus back to the Menu button.
+function Wanderers({ controlRef }: { controlRef: RefObject<GlHandle | null> }): ReactElement {
+    const rows = useSyncExternalStore(everySecond, useCallback(() => controlRef.current?.wanderers() ?? NO_ROWS, [controlRef]));
+    return (
+        <>
+            <li className="gl-root">
+              <div className={`${RULE} px-3.5 pb-1 pt-3`}>
+                <p className="m-0 font-sky-mono text-[10px] uppercase tracking-[0.28em] text-night-dim">Wanderers</p>
+              </div>
+            </li>
+            {rows.map(w => {
+                const t = formatWanderer(w);
+                return (
+                    <li key={w.name} className="gl-root">
+                        <button
+                            type="button"
+                            data-menu-item
+                            data-wanderer={w.name}
+                            aria-label={wandererLabel(w)}
+                            onClick={() => {
+                                controlRef.current?.highlight(w.name);
+                                document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+                            }}
+                            className={`block w-full min-w-[262px] rounded-[11px] px-3.5 py-2 text-left transition-colors hover:bg-[rgba(190,205,255,0.08)] focus-visible:bg-[rgba(190,205,255,0.08)] ${FOCUS}`}
+                        >
+                            <span className="flex items-baseline justify-between gap-3">
+                                <span className="text-[15px] text-night-text">
+                                    {t.name}
+                                    {t.retro && <span className="ml-2 rounded-full border border-[rgba(255,206,138,0.5)] px-1.5 py-px align-[1px] font-sky-mono text-[9px] uppercase tracking-[0.14em] text-night-sun">retro</span>}
+                                </span>
+                                <span className="font-sky-mono text-[11px] uppercase tracking-[0.1em] text-night-dim">{t.constellation}</span>
+                            </span>
+                            <span className="mt-1 flex items-baseline justify-between gap-3 font-sky-mono text-[11px] text-night-dim">
+                                <span>{t.distance}</span>
+                                <span>{t.mag}</span>
+                            </span>
+                            <span className="mt-0.5 block text-[12px] text-night-dim">{t.sky}</span>
+                        </button>
+                    </li>
+                );
+            })}
+        </>
+    );
+}
+
 const KEYS: ReadonlyArray<readonly [string, string]> = [
     ['← →', 'turn time, hold to go faster'],
     ['N', 'ease back to now'],
@@ -142,7 +195,6 @@ function Credits(): ReactElement {
 }
 
 const NONE: GlUiState = { mirror: false, tour: true, paused: false };      // while there is no handle (the page fell back to Canvas 2D)
-const noop = (): void => undefined;
 
 export function GlMenuSection({ controlRef }: { controlRef: RefObject<GlHandle | null> }): ReactElement {
     // the handle is read inside the store callbacks, never during render
@@ -160,6 +212,7 @@ export function GlMenuSection({ controlRef }: { controlRef: RefObject<GlHandle |
             />
             <Switch label="Auto tour" checked={ui.tour} onChange={on => set('tour', on)} />
             <Switch label="Pause" hint="Space" checked={ui.paused} onChange={() => controlRef.current?.togglePause()} />
+            <Wanderers controlRef={controlRef} />
             <Keys />
             <Credits />
         </>
