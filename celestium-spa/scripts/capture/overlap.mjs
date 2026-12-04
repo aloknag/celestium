@@ -11,9 +11,11 @@
 // rectangle must sit inside a modelled one, so a CSS change in the overlay shows up here. My Sky has no Earth or Moon ring;
 // its compass names and line of words are checked with the rest, and a planet under the horizon needs no marker. System has no
 // Moon ring; its orbits stay inside the ring, its planets' names (the Earth's too) and words are checked with the rest.
+// The Instrument and the Manifesto (frame "instrument") are DOM and SVG: no two pieces of text may sit on each other,
+// no words on the dial's Moon or true Sun, nothing past the sides; the dial's moving labels are walked through a year.
 //
 // From celestium-spa/, with the dev server or a preview running:
-//   node scripts/capture/overlap.mjs [--base http://localhost:5199] [--only 1280x800] [--frames float,stand,dial,mysky,system] [--quick] [--approach-only]
+//   node scripts/capture/overlap.mjs [--base http://localhost:5199] [--only 1280x800] [--frames float,stand,dial,mysky,system,instrument] [--quick] [--approach-only]
 // Output: docs/capture/t4b/overlap.json (gitignored) and a summary on stdout. Exit code 1 if anything overlaps.
 import { chromium } from 'playwright-core';
 import path from 'node:path';
@@ -23,7 +25,8 @@ import { fileURLToPath } from 'node:url';
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : d; };
 const BASE = arg('--base', 'http://localhost:5199');
 const ONLY = arg('--only', null);
-const FRAMES = arg('--frames', 'float,stand,dial,mysky,system').split(',');
+const ASKED = arg('--frames', 'float,stand,dial,mysky,system,instrument').split(',');
+const FRAMES = ASKED.filter((f) => f !== 'instrument');
 const QUICK = process.argv.includes('--quick');
 const APPROACH_ONLY = process.argv.includes('--approach-only');       // only the planet names in motion at the end, not the 14 frames of each viewport
 const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'docs', 'capture', 't4b');
@@ -77,6 +80,7 @@ const DOM_RECTS = () => {
 const browser = await chromium.launch({ channel: 'msedge', headless: true });
 const results = [];
 const problems = [];
+let instrumentChecked = 0;
 const numbers = [];
 
 for (const [w, h] of VIEWPORTS) {
@@ -150,7 +154,7 @@ for (const [w, h] of VIEWPORTS) {
 // for their names to meet). Run through it at the YEAR rate and read the geometry every 100 ms: when two names overlap, only one may be
 // drawn (opacity above 0.04), never both, so no name shows through another while it fades. On a phone the same run puts Mars and Jupiter
 // past the left edge, where their markers have to stay apart.
-const APPROACH = [[1280, 800], [390, 844]].filter(([w, h]) => !ONLY || ONLY === `${w}x${h}`);
+const APPROACH = FRAMES.length ? [[1280, 800], [390, 844]].filter(([w, h]) => !ONLY || ONLY === `${w}x${h}`) : [];
 const approachRows = [];
 for (const [w, h] of APPROACH) {
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
@@ -185,6 +189,57 @@ for (const [w, h] of APPROACH) {
     approachRows.push({ w, h, samples, namesMet: met, ghosts, overlappingNames: shownTwice });
     await ctx.close();
 }
+// ---- the Instrument and the Manifesto (Wave E) --------------------------------------------------------------------------------------
+const INSTRUMENT_CLASHES = () => {
+    const root = document.querySelector('[data-instrument], [data-manifesto]');
+    const boxes = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const el = n.parentElement;
+        if (!n.textContent.trim() || el.closest('.sr-only, title, [hidden]')) continue;
+        const range = document.createRange();
+        range.selectNodeContents(n);
+        for (const r of range.getClientRects()) if (r.width > 0.5 && r.height > 0.5) boxes.push({ r, el: el.closest('text, button, p, li, dt, dd, h1, h2, a, label') ?? el, say: n.textContent.trim().slice(0, 24) });
+    }
+    for (const [selector, say] of [['[data-dial] circle[r="36"]', 'the Moon'], ['[data-true-sun] circle[r="7"]', 'the true Sun']]) {
+        const el = document.querySelector(selector);
+        if (el) boxes.push({ r: el.getBoundingClientRect(), el, say });
+    }
+    const over = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+    const clashes = boxes.flatMap((a, i) => boxes.slice(i + 1)
+        .filter((b) => a.el !== b.el && !a.el.contains(b.el) && !b.el.contains(a.el) && over(a.r, b.r))
+        .map((b) => `${a.say} / ${b.say}`));
+    const off = boxes.filter((b) => b.r.left < -0.5 || b.r.right > window.innerWidth + 0.5).map((b) => b.say);
+    return { clashes: [...new Set(clashes)], off: [...new Set(off)], boxes: boxes.length };
+};
+if (ASKED.includes('instrument') && !APPROACH_ONLY) {
+    const year = Array.from({ length: 24 }, (_, i) => new Date(Date.UTC(2026, 11, 4) + i * 15.25 * 86400e3).toISOString());
+    const few = ['2026-12-04T14:00:00Z', '2027-03-17T00:00:00Z', '2027-09-22T09:00:00Z'];      // late year, Null Interval, autumn
+    let checked = 0;
+    for (const [w, h] of VIEWPORTS) {
+        const sweep = (w === 1280 && h === 800) || (w === 390 && h === 844);                    // the dial's two label sizes
+        const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, timezoneId: 'Europe/Paris' });
+        const page = await ctx.newPage();
+        const errors = [];
+        page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+        page.on('pageerror', (e) => errors.push(e.message));
+        await page.route('https://fonts.googleapis.com/**', (r) => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+        for (const [path_, iso] of [...(sweep ? [...few, ...year] : few).map((t) => ['cosmos', t]), ['help', few[0]]]) {
+            await page.clock.setFixedTime(new Date(iso));
+            await page.goto(`${BASE}/${path_}?gl=1`, { waitUntil: 'load' });
+            await page.waitForSelector(path_ === 'cosmos' ? '[data-dial]' : '[data-manifesto]');
+            for (const b of await page.$$('[data-section] h2 button')) await b.click();         // phones: with every section open
+            await page.waitForTimeout(1700);                                                       // the ignition has finished
+            const found = await page.evaluate(INSTRUMENT_CLASHES);
+            checked++;
+            if (found.clashes.length || found.off.length || errors.length || found.boxes < 5) problems.push({ w, h, frame: 'instrument', tag: `${path_} ${iso.slice(0, 10)}`, ...found, errors: errors.splice(0), ringInText: found.clashes.length });
+        }
+        console.error(`  ${w}x${h} instrument`);
+        await ctx.close();
+    }
+    console.error(`  instrument: ${checked} pages checked`);
+    instrumentChecked = checked;
+}
 await browser.close();
 
 writeFileSync(path.join(OUT, ONLY ? `overlap-${ONLY}.json` : 'overlap.json'), JSON.stringify({ generated: new Date().toISOString(), results, approach: approachRows, problems }, null, 1));
@@ -195,7 +250,7 @@ for (const n of numbers) {
 }
 const dims = problems.filter((p) => p.sunGlowOverText && !p.ringInText && !p.moonRingInText && !p.ringOff && !p.planetsOverText && !p.planetsAtEdge && p.planetNames === 5 && !p.labelsOverLabels && !p.markersMissing && !p.labelsOverText && !p.labelsAtEdge && !p.earthOverText && !p.errors.length && !p.modelDrift.length);
 const hard = problems.filter((p) => !dims.includes(p));
-console.log(`\n${results.length} frames checked. Hard overlaps (ring, labels, Earth, errors): ${hard.length}. Sun glow over text: ${dims.length + hard.filter((p) => p.sunGlowOverText).length} (renderer dims it; min dim ${Math.min(...results.map((r) => r.sunDim)).toFixed(2)}).`);
+console.log(`\n${results.length} frames and ${instrumentChecked} Instrument pages checked. Hard overlaps (ring, labels, Earth, errors): ${hard.length}. Sun glow over text: ${dims.length + hard.filter((p) => p.sunGlowOverText).length} (renderer dims it; min dim ${Math.min(...results.map((r) => r.sunDim)).toFixed(2)}).`);
 for (const p of hard) console.log('  OVERLAP', JSON.stringify(p));
 for (const p of dims.slice(0, 40)) console.log('  glow   ', `${p.w}x${p.h} ${p.frame} ${p.tag} dim ${p.sunDim}`);
 process.exit(hard.length ? 1 : 0);

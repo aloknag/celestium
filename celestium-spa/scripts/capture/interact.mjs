@@ -1,8 +1,8 @@
 // Interaction checks for the GPU landing, driven through Edge with real pointer events, plus the frames for the
 // evidence sheets: scrub (8 frames while dragging the Earth, then the snap back), tilt (the Dial-to-Stand orbit),
 // the ignition (a frame every 350 ms), the frame chips, double-tap reset, the planets (Wave B: where they are, the Menu's
-// Wanderers, the highlight, YEAR, mirrored, keyboard, a phone), My Sky (Wave C), System (Wave D), reduced motion.
-//   node scripts/capture/interact.mjs [--base http://localhost:5199] [--out ../docs/capture/t6] [--only ignition,scrub,tilt,frozen,menu,keys,tour,moon,credits,planets,title,mysky,system,reduced]
+// Wanderers, the highlight, YEAR, mirrored, keyboard, a phone), My Sky (Wave C), System (Wave D), reduced motion, and the Instrument (Wave E).
+//   node scripts/capture/interact.mjs [--base http://localhost:5199] [--out ../docs/capture/t6] [--only ignition,scrub,tilt,frozen,menu,keys,tour,moon,credits,planets,title,mysky,system,reduced,instrument]
 // Prints PASS / FAIL per check and exits 1 if any failed. Stills go to the out folder (gitignored).
 import { chromium } from 'playwright-core';
 import * as Astronomy from 'astronomy-engine';
@@ -1167,6 +1167,291 @@ if (want('reduced')) {
     await page.screenshot({ path: path.join(OUT, 'reduced-motion.png') });
     check('reduced motion: no console errors', errors.length === 0, errors.join(' | '));
     await ctx.close();
+}
+
+// ---- the Instrument (Wave E): /cosmos?gl=1 and /help?gl=1 against the old pages, focus, layout, links ------------
+async function pageAt(path, { w = 1280, h = 800, at = null, reduced = false, touch = false, geo = null } = {}) {
+    const ctx = await browser.newContext({
+        viewport: { width: w, height: h }, timezoneId: 'Europe/Paris', reducedMotion: reduced ? 'reduce' : 'no-preference',
+        ...(touch ? { hasTouch: true, isMobile: true } : {}),
+        ...(geo ? { geolocation: geo, permissions: ['geolocation'] } : {}),
+    });
+    const page = await ctx.newPage();
+    const errors = [];
+    const requests = [];
+    page.on('console', (m) => { if (m.type() === 'error' && !/^Geo Error/.test(m.text())) errors.push(m.text()); });   // the old hook logs a denied request as an error
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('request', (r) => requests.push(r.url()));
+    await page.route('https://fonts.googleapis.com/**', (r) => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+    if (at) await page.clock.setFixedTime(new Date(at));
+    await page.goto(`${BASE}${path}`, { waitUntil: 'load' });
+    return { ctx, page, errors, requests };
+}
+const HOME = { latitude: 48.8566, longitude: 2.3522 };
+
+// What the old page (components/HUD/*, pages/Dashboard.tsx) shows.
+const readOld = (page) => page.evaluate(() => {
+    const header = document.querySelector('header');
+    const [side, right] = document.querySelectorAll('.panel-glass');
+    const after = (root, label) => [...root.querySelectorAll('span')].find((s) => s.textContent === label)?.nextElementSibling?.textContent ?? null;
+    const footer = document.querySelector('footer');
+    return {
+        line: header.querySelector('h1 + div').textContent.replace(/\s+/g, ''),
+        countdown: /\[(\d.*?)\]/.exec(header.textContent)?.[1] ?? null,
+        sector: side.querySelector('.text-2xl').textContent,
+        season: side.querySelector('.text-2xl').nextElementSibling.textContent,
+        mode: [...side.querySelectorAll('button')].map((b) => b.textContent).find((t) => t === 'ISO' || t === 'SOLAR'),
+        lat: after(side, 'LAT:'), lon: after(side, 'LON:'),
+        eventName: right.querySelector('.font-bold.glow-text')?.textContent ?? null,
+        tMinus: after(right, 'T-MINUS:'),
+        date: right.querySelector('.justify-end span')?.textContent ?? null,
+        status: footer.children[0].children[1].textContent,
+        tide: footer.children[2].children[1].textContent,
+    };
+});
+const readNew = (page) => page.evaluate(() => {
+    const v = (k) => document.querySelector(`[data-instrument] [data-value="${k}"]`)?.textContent ?? null;
+    const [a, o, al, l, r] = [...document.querySelectorAll('[data-symbol]')].map((b) => b.querySelector('span').textContent.replace(/\s+/g, ''));
+    return {
+        line: `${a}::${o}.${al}.${l}|${r}`, countdown: v('countdown'), sector: v('sector'), season: v('season'),
+        mode: document.querySelector('[data-mode][aria-pressed="true"]').textContent, lat: v('lat'), lon: v('lon'),
+        eventName: v('event-name'), tMinus: v('event-when'), date: v('event-date'), status: v('status'), tide: v('tide'), phase: v('phase'),
+    };
+});
+// The old values written the new way: the same numbers, quieter words.
+function inNewWords(o) {
+    const sentence = (s) => s && s[0] + s.slice(1).toLowerCase();
+    const coordinate = (s, pos, neg) => (s === '---.----' ? '—' : `${Math.abs(+s).toFixed(4)}° ${+s < 0 ? neg : pos}`);
+    const days = /^(\d+) DAYS$/.exec(o.tMinus ?? '')?.[1];
+    const lambda = o.line.split('.').slice(-2)[0].split('|')[0];
+    return {
+        line: o.line,
+        countdown: o.countdown && o.countdown.replace(/(\d+)([dhms])/g, '$1 $2'),
+        sector: sentence(o.sector), season: o.season, mode: o.mode === 'SOLAR' ? 'True solar' : 'Civil',
+        lat: coordinate(o.lat, 'N', 'S'), lon: coordinate(o.lon, 'E', 'W'),
+        eventName: sentence(o.eventName),
+        tMinus: o.tMinus === 'NOW' ? 'now' : days === '0' ? 'less than a day away' : `in ${days} ${days === '1' ? 'day' : 'days'}`,
+        date: o.date === 'CURRENTLY VISIBLE' ? 'visible now' : o.date,
+        status: o.status === 'NULL INTERVAL' ? `Null interval. Alignment pending, ${o.countdown.replace(/(\d+)([dhms])/g, '$1 $2')}` : 'Kinetic year',
+        tide: o.tide.startsWith('High') ? 'Spring tides, high' : 'Neap tides, moderate',
+        phase: `Phase ${lambda} of 29`,
+    };
+}
+// One instant on both pages, optionally after choosing TRUE_SOLAR (with a location, or refused).
+async function bothPages(label, at, solar = null) {
+    const geo = solar === 'granted' ? HOME : null;
+    const old = await pageAt('/cosmos', { at, geo });
+    const now = await pageAt('/cosmos?gl=1', { at, geo });
+    await wait(old.page, 1500);
+    await wait(now.page, 1500);
+    if (solar) {
+        await old.page.getByRole('button', { name: 'ISO', exact: true }).click();
+        await now.page.click('[data-mode="TRUE_SOLAR"]');
+        await wait(old.page, 1500);
+        await wait(now.page, 1500);
+    }
+    const [o, n] = [await readOld(old.page), await readNew(now.page)];
+    const expected = inNewWords(o);
+    const wrong = Object.keys(expected).filter((k) => (k === 'phase' ? !n.phase?.startsWith(expected.phase) : n[k] !== expected[k]));
+    check(`golden ${label}: every value on the new page is the old page's`, wrong.length === 0,
+        wrong.map((k) => `${k}: old ${JSON.stringify(expected[k])} new ${JSON.stringify(n[k])}`).join('; ') || `${o.line} ${o.sector} ${o.status}`);
+    check(`golden ${label}: no console errors`, old.errors.length + now.errors.length === 0, [...old.errors, ...now.errors].join(' | '));
+    await old.ctx.close();
+    return { o, n, now };
+}
+
+if (want('instrument')) {
+    for (const [label, at] of [['spring', '2026-06-15T12:00:00Z'], ['late year', '2027-01-06T10:00:00Z'], ['Null Interval', '2027-03-17T00:00:00Z'], ['2031', '2031-07-01T00:00:00Z']]) {
+        const { now } = await bothPages(label, at);
+        if (label === 'Null Interval') {
+            const ring = await now.page.evaluate(() => ({ arc: !!document.querySelector('[data-dial] [data-arc]'), words: document.querySelector('[data-dial]').textContent.includes('NULL') }));
+            check('Null Interval: the ring reads NULL and draws no arc', !ring.arc && ring.words, JSON.stringify(ring));
+            await now.page.screenshot({ path: path.join(OUT, 'instrument-null.png') });
+        }
+        await now.ctx.close();
+    }
+    {
+        const { n, now } = await bothPages('TRUE_SOLAR', '2026-06-15T12:00:00Z', 'granted');
+        check('TRUE_SOLAR: the location is used', n.mode === 'True solar' && n.lat === '48.8566° N', `${n.mode} ${n.lat} ${n.lon} ${n.line}`);
+        await now.page.screenshot({ path: path.join(OUT, 'instrument-true-solar.png') });
+        await now.ctx.close();
+    }
+    {
+        const { n, now } = await bothPages('eject', '2026-06-15T12:00:00Z', 'denied');
+        const says = await now.page.textContent('[data-value="location"]');
+        check('eject: denied location returns to civil time and says so', n.mode === 'Civil' && says === 'Location denied: staying on civil time', `${n.mode}: ${says}`);
+        await now.ctx.close();
+    }
+
+    // Entering a location by hand.
+    {
+        const { ctx, page, errors } = await pageAt('/cosmos?gl=1', { at: '2026-06-15T12:00:00Z', geo: HOME });
+        await wait(page, 1200);
+        await page.click('[data-mode="TRUE_SOLAR"]');
+        await wait(page, 800);
+        await page.getByRole('button', { name: 'Enter by hand' }).click();
+        await page.getByLabel('Latitude, north positive').fill('-33.87');
+        await page.getByLabel('Longitude, east positive').fill('151.21');
+        await page.getByRole('button', { name: 'Set location' }).click();
+        await wait(page, 800);
+        const got = await readNew(page);
+        check('by hand: the typed location is shown with hemispheres', got.lat === '33.8700° S' && got.lon === '151.2100° E', `${got.lat} ${got.lon} ${got.line}`);
+        check('by hand: no console errors', errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+
+    // Every symbol: keyboard reachable, named, with a card; Escape closes it; the dial dims the rest.
+    {
+        const { ctx, page, errors } = await pageAt('/cosmos?gl=1', { at: '2026-12-04T14:00:00Z' });
+        await wait(page, 1500);
+        const reached = [];
+        for (let i = 0; i < 6; i++) {
+            await page.keyboard.press('Tab');
+            reached.push(await page.evaluate(() => document.activeElement?.getAttribute('data-symbol') ?? document.activeElement?.getAttribute('data-sky')));
+        }
+        check('keyboard: Tab goes Menu, then Σ Ω α λ ρ', reached.join(' ') === 'menu-button aeon epoch alpha lambda rho', reached.join(' '));
+        const symbols = await page.evaluate(() => [...document.querySelectorAll('[data-symbol]')].map((b) => ({
+            name: b.getAttribute('aria-label'), describes: document.getElementById(b.getAttribute('aria-describedby'))?.textContent.length ?? 0,
+        })));
+        check('every symbol is named with its glyph, name and value, and described', symbols.length === 5 && symbols.every((s) => /^[ΣΩαλρ] \S.*, \S/.test(s.name) && s.describes > 40), symbols.map((s) => s.name).join(' | '));
+        for (const key of ['aeon', 'epoch', 'alpha', 'lambda', 'rho']) {
+            await page.focus(`[data-symbol="${key}"]`);
+            const card = await page.textContent(`[data-card="${key}"]`).catch(() => null);
+            await page.keyboard.press('Escape');
+            const closed = (await page.locator('[data-card]').count()) === 0;
+            check(`card ${key}: opens on focus, closes on Escape`, !!card && card.length > 60 && closed, card?.slice(0, 40) ?? 'no card');
+            await page.locator(`[data-symbol="${key}"]`).blur();
+        }
+        await page.focus('[data-symbol="alpha"]');
+        await wait(page, 500);
+        const dim = await page.evaluate(() => Number(getComputedStyle(document.querySelector('[data-hand]')).opacity));
+        check('focusing α dims what it is not', dim < 0.5, `hand opacity ${dim}`);
+        await page.screenshot({ path: path.join(OUT, 'instrument-card.png') });
+        await page.mouse.move(2, 700);
+        await page.locator('[data-symbol="alpha"]').blur();
+        await page.hover('[data-symbol="lambda"]');
+        const hovered = await page.locator('[data-card="lambda"]').count();
+        await page.mouse.move(2, 700);
+        const left = await page.locator('[data-card]').count();
+        check('mouse: hover opens a card, leaving closes it', hovered === 1 && left === 0, `${hovered} ${left}`);
+
+        // No neon, grain or scanline.
+        const neon = await page.evaluate(() => {
+            const bad = ['rgb(255, 184, 0)', 'rgb(0, 209, 255)', 'rgb(255, 51, 51)', 'rgb(165, 165, 192)', 'rgb(203, 213, 225)', 'rgb(224, 224, 224)'];
+            const found = [];
+            for (const el of document.querySelectorAll('[data-instrument], [data-instrument] *')) {
+                const cls = el.getAttribute('class') ?? '';
+                if (/celestium-|glow/.test(cls)) found.push(`class ${cls.slice(0, 40)}`);
+                const s = getComputedStyle(el);
+                for (const p of ['color', 'backgroundColor', 'fill', 'stroke']) if (bad.includes(s[p])) found.push(`${el.tagName} ${p} ${s[p]}`);
+                if (s.textShadow !== 'none' && !el.closest('[data-sky="menu-button"], #sky-menu')) found.push(`${el.tagName} text shadow`);
+            }
+            return { found: [...new Set(found)], overlays: ['::before', '::after'].map((p) => getComputedStyle(document.body, p).display) };
+        });
+        check('no neon colour, glow, grain or scanline on the Instrument', neon.found.length === 0 && neon.overlays.every((d) => d === 'none'), JSON.stringify(neon).slice(0, 200));
+        check('instrument: no console errors', errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+
+    // Touch: tap opens a card, a press elsewhere closes it; sections open on a tap.
+    {
+        const { ctx, page, errors } = await pageAt('/cosmos?gl=1', { w: 390, h: 844, at: '2026-12-04T14:00:00Z', touch: true });
+        await wait(page, 1500);
+        await page.tap('[data-symbol="rho"]');
+        const opened = await page.locator('[data-card="rho"]').count();
+        await page.tap('text=Celestium');
+        const closed = await page.locator('[data-card]').count();
+        check('touch: tap opens a card, a tap elsewhere closes it', opened === 1 && closed === 0, `${opened} ${closed}`);
+        const hidden = await page.locator('[data-value="sector"]').isHidden();
+        await page.tap('[data-section="Sector"] h2 button');
+        const shown = await page.locator('[data-value="sector"]').isVisible();
+        check('phone: sections start closed and open on a tap', hidden && shown, `${hidden} ${shown}`);
+        check('touch: no console errors', errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+
+    // Layout: one line for the God String, no sideways scroll anywhere, no vertical overflow on desktop.
+    for (const [w, h] of [[320, 568], [390, 844], [768, 1024], [844, 390], [1024, 600], [1280, 800], [1440, 900]]) {
+        const { ctx, page } = await pageAt('/cosmos?gl=1', { w, h, at: '2027-03-17T00:00:00Z' });   // the Null Interval: the longest line
+        await wait(page, 1500);
+        const m = await page.evaluate(() => {
+            const root = document.querySelector('[data-instrument]');
+            const tops = [...document.querySelectorAll('[data-symbol]')].map((b) => Math.round(b.getBoundingClientRect().top));
+            const row = document.querySelector('[data-coordinate] > div');
+            return { x: root.scrollWidth - root.clientWidth, y: root.scrollHeight - root.clientHeight, doc: document.documentElement.scrollWidth - window.innerWidth, oneLine: new Set(tops).size === 1, rowOverflow: row.scrollWidth - row.clientWidth };
+        });
+        const desktop = w >= 1024 && h >= 600;
+        check(`layout ${w}x${h}: one line, no sideways scroll${desktop ? ', no vertical overflow' : ''}`, m.x <= 0 && m.doc <= 0 && m.rowOverflow <= 0 && m.oneLine && (!desktop || m.y <= 0), JSON.stringify(m));
+        await page.screenshot({ path: path.join(OUT, `instrument-${w}x${h}.png`) });
+        await ctx.close();
+    }
+
+    // Reduced motion: nothing fades in.
+    {
+        const { ctx, page } = await pageAt('/cosmos?gl=1', { reduced: true, at: '2026-12-04T14:00:00Z' });
+        await page.waitForSelector('[data-section]');
+        const opacities = await page.evaluate(() => [...document.querySelectorAll('[data-section], [data-dial]')].map((el) => getComputedStyle(el.closest('[data-section]') ?? el.parentElement).opacity));
+        check('reduced motion: the layer does not ignite', opacities.every((o) => o === '1'), opacities.join(' '));
+        await ctx.close();
+    }
+
+    // Links keep the query, so moving around never drops back to the old look.
+    {
+        const query = '?gl=1&lat=10&hand=mirror&tour=0';
+        const { ctx, page, errors } = await pageAt(`/${query}`);
+        await page.waitForSelector('canvas[data-gl-ready="1"]', { timeout: 60000 });
+        const hrefs = async () => { await page.click('[data-sky="menu-button"]'); const got = await page.evaluate(() => [...document.querySelectorAll('#sky-menu a')].map((a) => a.getAttribute('href'))); await page.keyboard.press('Escape'); return got; };
+        const fromSky = await hrefs();
+        check('links: the landing Menu keeps the query', fromSky.join(' ') === `/cosmos${query} /help${query}`, fromSky.join(' '));
+        await page.click('[data-sky="menu-button"]'); await page.getByRole('link', { name: 'Open the instrument' }).click();
+        await page.waitForSelector('[data-instrument]');
+        const fromInstrument = await hrefs();
+        check('links: the Instrument Menu has Sky, Instrument and Manifesto, with the query', fromInstrument.join(' ') === `/${query} /cosmos${query} /help${query}`, fromInstrument.join(' '));
+        await page.getByRole('link', { name: 'The manifesto' }).click();
+        await page.waitForSelector('[data-manifesto]');
+        await page.getByRole('link', { name: 'Back to the instrument' }).click();
+        await page.waitForSelector('[data-instrument]');
+        const back = page.url();
+        await page.click('[data-sky="menu-button"]'); await page.locator('#sky-menu a', { hasText: 'Sky' }).click();
+        await page.waitForSelector('canvas[data-gl-ready="1"]', { timeout: 60000 });
+        check('links: Manifesto and back, then the sky, still in the new look', back.endsWith(`/cosmos${query}`) && page.url().endsWith(`/${query}`), `${back} then ${page.url()}`);
+        check('links: no console errors', errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+
+    // Without ?gl=1 nothing changes: the old links, the old pages, and the new code is never requested.
+    {
+        for (const route of ['/', '/cosmos', '/help']) {
+            const { ctx, page, requests } = await pageAt(route);
+            await wait(page, 800);
+            let links = '';
+            if (route === '/') {
+                await page.click('[data-sky="menu-button"]');
+                links = await page.evaluate(() => [...document.querySelectorAll('#sky-menu a')].map((a) => a.getAttribute('href')).join(' '));
+            }
+            const loaded = requests.filter((u) => /\/assets\/(pages|gl)-/.test(u));
+            const fresh = await page.locator('[data-instrument], [data-manifesto]').count();
+            check(`default ${route}: the old page, no lazy chunk${route === '/' ? ', the old Menu links' : ''}`, loaded.length === 0 && fresh === 0 && (route !== '/' || links === '/cosmos /help'), `${loaded.join(' ')} ${links}`);
+            await ctx.close();
+        }
+    }
+
+    // The Manifesto says exactly what the old page says.
+    {
+        const words = async (path_) => {
+            const { ctx, page } = await pageAt(path_);
+            await wait(page, 600);
+            const text = await page.evaluate(() => ['header', 'main', 'footer'].map((tag) => {
+                const el = document.querySelector(tag).cloneNode(true);
+                el.querySelectorAll('a').forEach((a) => a.parentElement.remove());      // the way back is the page's chrome, not its words
+                return el.textContent.replace(/\s+/g, '');
+            }).join(''));
+            await ctx.close();
+            return text;
+        };
+        const [a, b] = [await words('/help'), await words('/help?gl=1')];
+        check('manifesto: the same words as the old page', a === b && a.length > 1200, a === b ? `${a.length} characters` : `old ${a.slice(0, 80)} / new ${b.slice(0, 80)}`);
+    }
 }
 
 await browser.close();

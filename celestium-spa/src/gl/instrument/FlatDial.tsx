@@ -14,10 +14,11 @@ const SEASONS = [
     { at: 180, label: 'AE', name: 'Autumnal equinox' },
     { at: 270, label: 'WS', name: 'Winter solstice' },
 ];
-const R = { names: 266, sectorFrom: 244, sectorTo: 256, ring: 212, seasonLabel: 233, gap: 184, day: 142, moon: 36 };
+const R = { names: 266, sectorFrom: 244, sectorTo: 256, ring: 212, seasonLabel: 233, day: 142, moon: 36 };
 // Label sizes in the 600 × 600 drawing; a narrow screen shrinks the drawing, so it takes the larger set.
-const SIZE = { name: 14, here: 16, mark: 13 };
-const LARGE = { name: 20, here: 23, mark: 18 };
+// gap: how far out the "+5.4°" sits; larger words need to stand further in to clear the true Sun.
+const SIZE = { name: 14, here: 16, mark: 13, gap: 182 };
+const LARGE = { name: 20, here: 23, mark: 18, gap: 170 };
 
 const HAIR = 'rgba(190,205,255,0.24)';
 const SUN = '#ffce8a';
@@ -98,7 +99,7 @@ const Face = memo(function Face({ arc, sunLon, sector, lunar, focus, large }: Om
                     <circle cx={sun.x} cy={sun.y} r={7} fill={SUN} />
                 </g>
                 {gap !== null && Math.abs(gap) >= 0.05 && (
-                    <Label angle={sunLon + gap / 2} r={R.gap} fill={SUN} size={size.mark}>{`${gap > 0 ? '+' : '−'}${Math.abs(gap).toFixed(1)}°`}</Label>
+                    <Label angle={sunLon + gap / 2} r={size.gap} fill={SUN} size={size.mark}>{`${gap > 0 ? '+' : '−'}${Math.abs(gap).toFixed(1)}°`}</Label>
                 )}
             </g>
 
