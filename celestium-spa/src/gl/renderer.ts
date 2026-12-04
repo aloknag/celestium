@@ -536,6 +536,7 @@ class Renderer implements GlHandle {
         const fromSky = this.sky.mix > 0;
         this.setSystem(false);
         this.setSky(false);
+        if (!this.revealed) { this.sky.mix = 0; this.system.m = 0; }     // nor a way out of another view to watch (?frame=)
         // Before the first picture it is simply there; from My Sky the switch happens in the dark of that view's own dip.
         this.stage = { spec, on: true, m: !this.revealed || fromSky ? 1 : held?.m ?? 0, back, look, orrery };
         if (this.revealed) this.nameCanvases(true);
@@ -582,14 +583,15 @@ class Renderer implements GlHandle {
     private drawStageLabels(s: SceneState, sunLon: number, opacity: number): void {
         if (!this.stage || !s.stage) return;
         const R = s.ringRadius, o = project(s.vp, [0, 0, 0], this.cssW, this.cssH);
-        const spot = (lon: number, inset: number) => {
+        const spot = (lon: number, inset: (ring: number) => number) => {           // a point that far inside the ring, CSS px
             const a = (lon * Math.PI) / 180, p = project(s.vp, [R * Math.cos(a), R * Math.sin(a), 0], this.cssW, this.cssH);
-            const len = Math.hypot(p.x - o.x, p.y - o.y) || 1, d = len * inset;      // inset: a share of the ring, as the flat dial has it
+            const len = Math.hypot(p.x - o.x, p.y - o.y) || 1, d = inset(len);
             return { x: p.x - ((p.x - o.x) / len) * d, y: p.y - ((p.y - o.y) / len) * d };
         };
         const arc = this.stage.spec.arc, gap = gapDeg(arc, sunLon);
-        const items = ['VE', 'SS', 'AE', 'WS'].map((text, i) => ({ text, ...spot(i * 90, 0.09), strength: 1 }));
-        if (gap !== null && Math.abs(gap) >= 0.05) items.push({ text: `${gap > 0 ? '+' : '−'}${Math.abs(gap).toFixed(1)}°`, ...spot(sunLon + gap / 2, 0.2), strength: 2 });
+        const mark = (r: number) => 0.09 * r;                                       // as the flat dial has them
+        const items = ['VE', 'SS', 'AE', 'WS'].map((text, i) => ({ text, ...spot(i * 90, mark), strength: 1 }));
+        if (gap !== null && Math.abs(gap) >= 0.05) items.push({ text: `${gap > 0 ? '+' : '−'}${Math.abs(gap).toFixed(1)}°`, ...spot(sunLon + gap / 2, r => Math.max(0.2 * r, mark(r) + 24)), strength: 2 });
         (this.stageLabels ??= new StageLabels(this.o.host)).update(items, opacity * s.stage.arcGain);
     }
 

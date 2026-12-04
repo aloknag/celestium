@@ -17,9 +17,9 @@ const SEASONS = [
 ];
 const R = { names: 266, sectorFrom: 244, sectorTo: 256, ring: DIAL_RING, seasonLabel: 193, day: 142, moon: 36 };
 // Label sizes in the 600 × 600 drawing; a narrow screen shrinks the drawing, so it takes the larger set.
-// gap: how far out the "+5.4°" sits, inside the season marks, as the scene has them.
-const SIZE = { name: 14, here: 16, mark: 13, gap: 170 };
-const LARGE = { name: 20, here: 23, mark: 18, gap: 163 };
+// gap: how far out the "+5.4°" sits, inside the season marks, as the scene has them: far enough in to clear VE SS AE WS.
+const SIZE = { name: 14, here: 16, mark: 13, gap: 160 };
+const LARGE = { name: 20, here: 23, mark: 18, gap: 150 };
 
 const HAIR = 'rgba(190,205,255,0.24)';
 const SUN = '#ffce8a';
