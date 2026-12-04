@@ -71,6 +71,8 @@ credit line, which someone should do before `?gl=1` becomes the default.
    decode time and error. It is not bundled, not served and not a runtime dependency (the bake-off outcome is in
    `docs/perf/m0-results.md`).
 8. **No third-party request at runtime.** Fonts, textures and data come from the app's own origin.
+9. **Adapted code.** The planet magnitude formulas in `celestium-spa/src/lib/skyPlanets.ts` are adapted from
+   `astronomy-engine` (MIT License, Copyright (c) 2019-2023 Don Cross); the library itself is already a dependency.
 
 ## Regenerating
 

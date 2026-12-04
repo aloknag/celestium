@@ -51,6 +51,8 @@ const eclipticLon = (name: PlanetName, date: Date): number => norm360(Astronomy.
 // Schlyter's for Saturn with its rings), worked out here and not by calling it: Illumination() also carries the Sun's and
 // the Moon's, and because the HUD shares astronomy-engine's one module, importing it adds 0.7 kB gzip to the main chunk
 // that this lazy path would otherwise not cost. skyPlanets.test.ts holds the two equal to nine decimals.
+// Adapted from astronomy-engine's Illumination(): MIT License, Copyright (c) 2019-2023 Don Cross,
+// https://github.com/cosinekitty/astronomy
 const MAG_POLY: Record<Exclude<PlanetName, 'Saturn'>, readonly [number, number, number, number]> = {
     Mercury: [-0.60, 4.98, -4.88, 3.02],
     Venus: [-4.47, 1.03, 0.57, 0.13],
