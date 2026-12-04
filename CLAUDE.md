@@ -82,7 +82,7 @@ waves `docs/roadmap.md`, numbers `docs/perf/`). Without `?gl=1` the route is the
 DOM text, canvas count, requests and pixels.
 
 - **URL switches** (ignored without `gl=1`; parsed in `lib/glParams.ts`): `q=lite|standard|cinematic`,
-  `frame=float|stand|dial|mysky` (pins the view, turns the auto tour off), `pitch=18..90`, `lat`/`lon` (the "you" pin, no
+  `frame=float|stand|dial|mysky|system` (pins the view, turns the auto tour off), `pitch=18..90`, `lat`/`lon` (the "you" pin, no
   geolocation prompt), `t=` (freeze model time), `cap=1` (with `t=`: no SIMULATED badge, for stills), `intro=0|1`,
   `hand=mirror|physical`, `tour=0|1`, `tourMs=idle,dwell`, `stand=near|far`, `faint=0`, `grid=1`, `perf=1`.
 - **Where things live.** Pure, tested model: `src/lib/sky*.ts` (camera, framing, heading, layout, scrub, time keys, tour,
@@ -99,6 +99,14 @@ DOM text, canvas count, requests and pixels.
   and ground drawn over everything). Drag the sky to look (Shift + arrows), the ground to turn time (the way the sky moves:
   the sign flips south of the equator). The Menu's "Use my location" is the only geolocation call, kept in memory. The auto
   tour never goes there; the move in and out is a ~1 s dip (instant under reduced motion). The Mirrored setting does not apply.
+- **System** (the fifth chip, or a tap on the Sun; a tap on the Earth comes back): the same sky from the Sun. Pure:
+  `lib/skySystem.ts` (heliocentric positions from `HelioVector`, the log squeeze of distances, orbits from real positions,
+  the sight line, the fit, the words). GL: `gl/system.ts` (one frame, interpolated from the live Earth view by the move's
+  progress, so the same bodies travel; orbits sampled in idle moments once the sky is up), orbits and sight lines through
+  the hairline program. While the move runs, the names step back (their DOM writes cost frames on a phone).
+  A planet's sight line goes straight to it and then bends to the ring at the ephemeris longitude (squeezed distances would
+  otherwise land it in the wrong constellation), and the words say so. Drag the Earth along its orbit (months; arrows a day),
+  elsewhere to tilt and turn. The auto tour never goes there; instant under reduced motion; Mirrored does not apply.
 - **Guardrails.** Initial route at most +5 kB gzip over `main`: new code goes in the lazy chunk or a GL-only `lib/`
   module, and Tailwind classes under `src/gl/**` in the lazy sheet `gl.css` (scoped under `.gl-root`, its own
   `tailwind.gl.config.cjs`; the main config excludes `src/gl/**`). No new runtime dependency, no third-party request,
@@ -112,8 +120,8 @@ DOM text, canvas count, requests and pixels.
   without one) and a row in `docs/ASSETS.md`.
 - **Proof**, from `celestium-spa/`, against `npm run build` + `vite preview` (not the dev server), 5199 this branch and
   5198 a build of `main`: `scripts/capture/regression.mjs`, `fallback.mjs`, `interact.mjs [--only name]`, `overlap.mjs`,
-  `scripts/perf/fps-probe.mjs` (`--query`, `--hold` for other views), `scripts/perf/ignition-timing.mjs`; stills
-  `scripts/capture/wave-a.mjs`, `wave-b.mjs`, `wave-c.mjs`; the PWA reload
+  `scripts/perf/fps-probe.mjs` (`--query`, `--hold`, `--click` for other views and moves), `scripts/perf/morph-fps.mjs`
+  (the System move's frame rate), `scripts/perf/ignition-timing.mjs`; stills `scripts/capture/wave-a.mjs` to `wave-d.mjs`; the PWA reload
   repro `scripts/pwa/repro.mjs`.
 
 ## Critical domain rules (don't "fix" these — they are the spec)

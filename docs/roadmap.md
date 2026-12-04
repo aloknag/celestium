@@ -9,6 +9,7 @@ Last updated 2026-12-04. This page is the index of what comes next and what has 
 - **Wave A is done and verified** (2026-11-28, [`perf/wave-a-results.md`](perf/wave-a-results.md)): the review blockers are fixed and the first quick wins are in, all on PR #11. **Not mergeable yet:** the real-phone frame-rate gate is unmeasured, the NASA credit lines still need checking against their source pages, and the owner decisions below are open.
 - **Wave B is built and verified** (2026-12-04, [`perf/wave-b-results.md`](perf/wave-b-results.md)): Mercury to Saturn on the ring with a Wanderers list in the Menu, on PR #11 as commits, behind `?gl=1` like everything else. Cost: the initial route is +0.03 kB (the planet code is in the lazy chunk and GL-only `lib/` modules), the lazy chunk +5.7 kB gzip, and `draw()` +0.2 ms at 390×844 under 4x CPU throttle.
 - **Wave C is built and verified** (2026-12-04, [`perf/wave-c-results.md`](perf/wave-c-results.md)): My Sky, the ecliptic from where you stand, a fourth view behind `?gl=1`. Cost: the initial route +0.1 kB (the fourth chip), the lazy chunk +6.0 kB gzip, and `draw()` within 0.2 ms of Wave B in every still view at 390×844 under 4x CPU throttle (My Sky itself costs less than Float; while time turns it costs 1.5 ms more than Float turning).
+- **Wave D is built and verified** (2026-12-04, [`perf/wave-d-results.md`](perf/wave-d-results.md)): System, the same sky seen from the Sun, a fifth view behind `?gl=1`. Cost: the initial route +0.06 kB (the fifth chip), the lazy chunk +5.6 kB gzip; no view costs more per frame than in Wave C and the 1.5 s move runs at about 37 fps at 390×844 under 4x CPU throttle.
 - **2026-11-29, owner decision: one PR for everything.** PR #11 carries the whole change to the Celestium experience: planets, My Sky, System, a redone Instrument page (`/cosmos`) in the new look, and the GPU landing as the default at the end. The real-phone test is skipped for now; it returns as a gate before the default flips.
 - The default route flips to the GPU landing in Wave F, at the end of this PR, and only after that gate.
 
@@ -19,8 +20,8 @@ Last updated 2026-12-04. This page is the index of what comes next and what has 
 | **A** | Make M0 shippable: the review blockers plus three quick wins | S-M | commits on PR #11 | done |
 | **B** | Planets on the ring: Mercury, Venus, Mars, Jupiter, Saturn | M | commits on PR #11 | done |
 | **C** | My Sky: the ecliptic from where you stand | L | commits on PR #11 | done |
-| **D** | System: a Sun-centred view, one gesture from the Earth-centred one | L | commits on PR #11 | next |
-| **E** | Instrument: the `/cosmos` page redone in the look of the immersive landing | L | commits on PR #11 | brief approved |
+| **D** | System: a Sun-centred view, one gesture from the Earth-centred one | L | commits on PR #11 | done |
+| **E** | Instrument: the `/cosmos` page redone in the look of the immersive landing | L | commits on PR #11 | next |
 | **F** | Flip and finish: the GPU landing becomes the default, budgets re-baselined, docs | M | commits on PR #11 | planned |
 
 **Why this order.** A comes first because every later wave inherits its performance, credit and input fixes. The planets come next because they are the cheapest new thing people can *see*, and they force the ephemeris layer (pure, tested `lib/` functions: ecliptic longitude, distance, altitude and azimuth, heliocentric position) that My Sky and System are both projections of: build it once, in B. My Sky and System are the big bets, so they go on a stable base, one at a time, each behind the flag. The Instrument comes after the scene is complete because it reuses its parts, but its brief is written while B is built so the owner can steer early. The flip is last: it changes every visitor's first load, so it carries the phone gate and the budget re-baseline. If frame rate or bundle size ever blocks a wave, the budgets win, not the wave.
@@ -76,6 +77,9 @@ Not in C: a first-person AR planetarium (gyro, point-the-phone), a deep-sky cata
 ## Wave D: System
 
 A new view: the camera pulls back from the Earth to above the ecliptic with the Sun at the centre: the Earth's orbit, the Earth with the Moon, the other planets on their orbits (heliocentric positions from `astronomy-engine`), and the zodiac ring as the far backdrop. Radii are compressed and labelled as not to scale. The time scrub drives it, and YEAR is its natural rate. The Earth-centred view stays home: the clock asks "where are we?" from the Earth, and System is where you go to see why.
+
+- [x] **Positions from the Sun** (`lib/skySystem.ts`, tested): the Earth opposite the Sun, geocentric longitudes rebuilt within 0.05°, orbits that close, the order of distances kept by the squeeze, the line of sight swinging back around Mars's opposition.
+- [x] **The view:** a fifth chip, `?frame=system`, a tap on the Sun; orbits from real positions; the Earth with its Moon; the zodiac backdrop; the Sun's line to its constellation and a chosen planet's line (bending, with the words saying why); drag the Earth along its orbit; a 1.5 s move in which every body travels.
 
 Not in D: an accurate-scale solar system, asteroids, comets, Uranus and Neptune.
 
