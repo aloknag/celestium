@@ -15,6 +15,7 @@ export interface Stage {
     ring: { cx: number; cy: number; r: number };   // where the ecliptic ring goes, CSS px
     rects: Rect[];                                 // the layer's text and controls: the ring and names give way there
     arc: number | null;                            // the calendar arc α in degrees; null in the Null Interval
+    countdown: string | null;                      // in the Null Interval: the time left to the equinox, short
     focus: SymbolKey | null;                       // the symbol whose marks stay bright
     pin: { lat: number; lon: number } | null;      // the observer's location, once the layer has one
 }

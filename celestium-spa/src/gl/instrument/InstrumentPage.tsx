@@ -61,10 +61,12 @@ export function InstrumentPage({ scene }: { scene: SceneLink }): ReactElement {
     const { search } = useLocation();
     const { mirrored, place } = useSkySettings(scene);
     const arc = solar.arc === null ? null : parseFloat(solar.arc);
+    // days and hours, for the dial (the full countdown is under the coordinate line)
+    const shortCountdown = solar.countdown === null ? null : countdownWords(solar.countdown.split(' ').slice(0, 2).join(' '));
 
     const page = useRef<HTMLDivElement>(null);
     const dialBox = useRef<HTMLDivElement>(null);
-    useStage(scene.stage, page, dialBox, { arc, focus, latitude: geoStatus.latitude, longitude: geoStatus.longitude, layout });
+    useStage(scene.stage, page, dialBox, { arc, countdown: shortCountdown, focus, latitude: geoStatus.latitude, longitude: geoStatus.longitude, layout });
 
     // toggleMode is a new function on every render; the memoized panel gets one that stays put.
     const toggle = useRef(toggleMode);
@@ -93,7 +95,7 @@ export function InstrumentPage({ scene }: { scene: SceneLink }): ReactElement {
                     sunLon={sunLon}
                     sector={sector}
                     lunar={lunarPhase}
-                    countdown={solar.countdown === null ? null : countdownWords(solar.countdown.split(' ').slice(0, 2).join(' '))}
+                    countdown={shortCountdown}
                     focus={focus}
                     large={!wide}
                     mirrored={mirrored}

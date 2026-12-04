@@ -26,7 +26,7 @@ export function useSkySettings({ gl, up }: SceneLink): { mirrored: boolean; plac
 // (the [data-clear] blocks). Asked again whenever those move; given back when the layer goes.
 export function useStage(
     stage: SceneLink['stage'], page: RefObject<HTMLElement | null>, dial: RefObject<HTMLElement | null>,
-    { arc, focus, latitude, longitude, layout }: { arc: number | null; focus: SymbolKey | null; latitude: number | null; longitude: number | null; layout: string },
+    { arc, countdown, focus, latitude, longitude, layout }: { arc: number | null; countdown: string | null; focus: SymbolKey | null; latitude: number | null; longitude: number | null; layout: string },
 ): void {
     useLayoutEffect(() => {
         const root = page.current, box = dial.current;
@@ -38,7 +38,7 @@ export function useStage(
                 rects: [...root.querySelectorAll('[data-clear]')].map(el => el.getBoundingClientRect())
                     .filter(c => c.width > 0 && c.height > 0)
                     .map(c => ({ x0: c.left, y0: c.top, x1: c.right, y1: c.bottom })),
-                arc, focus,
+                arc, countdown, focus,
                 pin: latitude === null || longitude === null ? null : { lat: latitude, lon: longitude },
             });
         };
@@ -51,7 +51,7 @@ export function useStage(
             observer.disconnect();
             window.removeEventListener('resize', publish);
         };
-    }, [stage, page, dial, arc, focus, latitude, longitude, layout]);
+    }, [stage, page, dial, arc, countdown, focus, latitude, longitude, layout]);
 
     useEffect(() => () => stage(null), [stage]);
 }

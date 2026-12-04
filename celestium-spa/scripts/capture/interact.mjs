@@ -1510,6 +1510,19 @@ if (want('stage')) {
         check('stage: no console errors', errors.length === 0, errors.join(' | '));
         await ctx.close();
     }
+    // The Null Interval over the sky: the ring reads NULL with its countdown, and draws no arc.
+    {
+        for (const [w, h] of [[1280, 800], [320, 568]]) {
+            const { ctx, page } = await pageAt('/cosmos?gl=1&cap=1', { w, h, at: '2027-03-17T00:00:00Z' });
+            await skyUp(page);
+            await wait(page, 1200);
+            const b = await glb(page);
+            const said = b.stage.marks.map((m) => m.n).join(' | ');
+            check(`stage ${w}x${h}: in the Null Interval the ring reads NULL with its countdown`, b.stage.arc === null && /(^| )NULL( |$)/.test(said) && /(alignment pending, )?3 d 20 h/.test(said), said);
+            await page.screenshot({ path: path.join(OUT, `stage-null-${w}.png`) });
+            await ctx.close();
+        }
+    }
     // A URL that asks for another view still opens on the settled dial.
     for (const view of ['system', 'mysky']) {
         const { ctx, page } = await pageAt(`/cosmos?gl=1&cap=1&frame=${view}`);

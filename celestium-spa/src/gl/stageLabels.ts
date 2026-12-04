@@ -1,7 +1,15 @@
 // The Instrument's own words on the stage: VE SS AE WS inside the ring, and the calendar's gap by the true Sun.
 import { LABEL } from './labels';
 
-export interface StageLabel { text: string; x: number; y: number; strength: number }   // strength 2: the gap, in the Sun's colour
+// kind: the season marks, the calendar's gap by the Sun, and in the Null Interval the ring's NULL and its countdown.
+export interface StageLabel { text: string; x: number; y: number; kind: 'mark' | 'gap' | 'null' | 'countdown' }
+
+const LOOK: Record<StageLabel['kind'], string> = {
+    mark: 'font-size:10px;color:rgba(190,200,228,0.85)',
+    gap: 'font-size:11px;color:rgba(255,206,138,0.97)',
+    null: 'font-size:16px;letter-spacing:0.3em;color:#f0958a',
+    countdown: 'font-size:11px;color:#f0958a',
+};
 
 export class StageLabels {
     private readonly wrap: HTMLDivElement;       // carries .gl-root: the scope of the lazy stylesheet
@@ -30,12 +38,11 @@ export class StageLabels {
             const item = items[i];
             const o = item ? Math.round(opacity * 100) / 100 : 0;
             if (item) {
-                const key = `${item.strength}|${item.text}`;
+                const key = `${item.kind}|${item.text}`;
                 if (key !== e.key) {
                     e.key = key;
                     e.el.textContent = item.text;
-                    e.el.style.fontSize = item.strength > 1 ? '11px' : '10px';
-                    e.el.style.color = item.strength > 1 ? 'rgba(255,206,138,0.97)' : 'rgba(190,200,228,0.85)';
+                    e.el.style.cssText = `${LOOK[item.kind]};opacity:${Math.max(0, e.o)};transform:${e.at}`;
                     e.w = e.el.offsetWidth; e.h = e.el.offsetHeight;      // measured once per word
                 }
                 e.x = item.x; e.y = item.y;

@@ -42,6 +42,7 @@ import { sectorLabels } from '../lib/skyRing';
 import { gapDeg, stageFraming, stageMarks, stagePose, STAGE_MS } from './stage';
 import type { Stage } from './stage';
 import { StageLabels } from './stageLabels';
+import type { StageLabel } from './stageLabels';
 import type { GlFrame, SkyRenderer } from '../lib/skyRenderer';
 import { mat3Apply, mat3Transpose, normalize } from '../lib/vec';
 import type { Mat3, Vec3 } from '../lib/vec';
@@ -579,7 +580,8 @@ class Renderer implements GlHandle {
         return this.marks;
     }
 
-    // VE SS AE WS just inside the ring and, by the Sun, how far the calendar is from it.
+    // VE SS AE WS just inside the ring and, by the Sun, how far the calendar is from it. In the Null Interval the ring
+    // reads NULL, with the time left to the equinox under the Earth.
     private drawStageLabels(s: SceneState, sunLon: number, opacity: number): void {
         if (!this.stage || !s.stage) return;
         const R = s.ringRadius, o = project(s.vp, [0, 0, 0], this.cssW, this.cssH);
@@ -588,10 +590,15 @@ class Renderer implements GlHandle {
             const len = Math.hypot(p.x - o.x, p.y - o.y) || 1, d = inset(len);
             return { x: p.x - ((p.x - o.x) / len) * d, y: p.y - ((p.y - o.y) / len) * d };
         };
-        const arc = this.stage.spec.arc, gap = gapDeg(arc, sunLon);
+        const { arc, countdown } = this.stage.spec, gap = gapDeg(arc, sunLon);
         const mark = (r: number) => 0.09 * r;                                       // as the flat dial has them
-        const items = ['VE', 'SS', 'AE', 'WS'].map((text, i) => ({ text, ...spot(i * 90, mark), strength: 1 }));
-        if (gap !== null && Math.abs(gap) >= 0.05) items.push({ text: `${gap > 0 ? '+' : '−'}${Math.abs(gap).toFixed(1)}°`, ...spot(sunLon + gap / 2, r => Math.max(0.2 * r, mark(r) + 24)), strength: 2 });
+        const items: StageLabel[] = ['VE', 'SS', 'AE', 'WS'].map((text, i) => ({ text, ...spot(i * 90, mark), kind: 'mark' }));
+        if (gap !== null && Math.abs(gap) >= 0.05) items.push({ text: `${gap > 0 ? '+' : '−'}${Math.abs(gap).toFixed(1)}°`, ...spot(sunLon + gap / 2, r => Math.max(0.2 * r, mark(r) + 24)), kind: 'gap' });
+        if (arc === null && countdown !== null) {
+            const top = spot(0, r => Math.max(0.3 * r, mark(r) + 22)), ringPx = Math.hypot(spot(0, () => 0).x - o.x, spot(0, () => 0).y - o.y);
+            items.push({ text: 'NULL', ...top, kind: 'null' });
+            items.push({ text: ringPx < 110 ? countdown : `alignment pending, ${countdown}`, ...spot(180, r => Math.max(0.3 * r, mark(r) + 22)), kind: 'countdown' });
+        }
         (this.stageLabels ??= new StageLabels(this.o.host)).update(items, opacity * s.stage.arcGain);
     }
 
@@ -764,7 +771,7 @@ class Renderer implements GlHandle {
             youEF: st?.on && st.spec.pin ? geoToEarthFixed(st.spec.pin.lat, st.spec.pin.lon) : geoToEarthFixed(this.observer.lat, this.observer.lon),
             moonPos, moonRot: moon.matrix, moonRadius: MOON_EARTH_RATIO, earthshine: moon.earthshine,
             skyRot: this.astro.skyRot(frame.date), sceneToGal,
-            ringRadius: R, moonRingRadius: f.moonRingRadius, sunLon: frame.sky.sunLon, sunSector: sectorAt(frame.sky.sunLon),
+            ringRadius: R, moonRingRadius: f.moonRingRadius, sunLon: frame.sky.sunLon, sunSector: sm >= 0.5 ? [0, 0] : sectorAt(frame.sky.sunLon),   // on the stage the calendar arc is the only bright stretch of ring
             planets: sm >= 1 ? [] : sm > 0 ? this.layer.draws.map(d => ({ ...d, gain: d.gain * (1 - sm) })) : this.layer.draws,
             timeSec: frame.reduced ? 0 : frame.tSec, cloudSpin: frame.reduced ? 0 : frame.tSec * 1.5e-4,
             twinkle: !frame.reduced,
