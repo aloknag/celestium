@@ -1,12 +1,13 @@
 # Celestium roadmap: the immersive sky
 
-Last updated 2026-11-29. This page is the index of what comes next and what has been decided. The intent brief ([`prd/immersive-sky.md`](prd/immersive-sky.md)) says why; each wave's own plan says how. Change this file in the same commit that changes scope or closes a wave.
+Last updated 2026-12-04. This page is the index of what comes next and what has been decided. The intent brief ([`prd/immersive-sky.md`](prd/immersive-sky.md)) says why; each wave's own plan says how. Change this file in the same commit that changes scope or closes a wave.
 
 ## Where we are
 
 - **M0 is built and has been tried.** The GPU landing lives behind `?gl=1` on draft PR [#11](https://github.com/aloknag/celestium/pull/11) (`feat/immersive-webgl`): Float, Stand and Dial views; drag the Earth to turn time (it eases back to now when released); an ignition intro; quality tiers with dynamic resolution; a watchdog and a fallback chain to the Canvas 2D landing. Without the flag nothing changes. Evidence: [`perf/m0-results.md`](perf/m0-results.md).
 - **First reaction (owner, desktop and phone, 2026-11-28): impressed.** Loved the three views and time travel with the snap-back to now; liked the mirrored Earth (`?gl=1&hand=mirror`) too.
 - **Wave A is done and verified** (2026-11-28, [`perf/wave-a-results.md`](perf/wave-a-results.md)): the review blockers are fixed and the first quick wins are in, all on PR #11. **Not mergeable yet:** the real-phone frame-rate gate is unmeasured, the NASA credit lines still need checking against their source pages, and the owner decisions below are open.
+- **Wave B is built and verified** (2026-12-04, [`perf/wave-b-results.md`](perf/wave-b-results.md)): Mercury to Saturn on the ring with a Wanderers list in the Menu, on PR #11 as commits, behind `?gl=1` like everything else. Cost: the initial route is +0.03 kB (the planet code is in the lazy chunk and GL-only `lib/` modules), the lazy chunk +5.7 kB gzip, and `draw()` +0.2 ms at 390×844 under 4x CPU throttle.
 - **2026-11-29, owner decision: one PR for everything.** PR #11 carries the whole change to the Celestium experience: planets, My Sky, System, a redone Instrument page (`/cosmos`) in the new look, and the GPU landing as the default at the end. The real-phone test is skipped for now; it returns as a gate before the default flips.
 - The default route flips to the GPU landing in Wave F, at the end of this PR, and only after that gate.
 
@@ -15,7 +16,7 @@ Last updated 2026-11-29. This page is the index of what comes next and what has 
 | Wave | Goal | Size | Lands as | State |
 | :-- | :-- | :-- | :-- | :-- |
 | **A** | Make M0 shippable: the review blockers plus three quick wins | S-M | commits on PR #11 | done |
-| **B** | Planets on the ring: Mercury, Venus, Mars, Jupiter, Saturn | M | commits on PR #11 | next |
+| **B** | Planets on the ring: Mercury, Venus, Mars, Jupiter, Saturn | M | commits on PR #11 | done |
 | **C** | My Sky: the ecliptic from where you stand | L | commits on PR #11 | planned |
 | **D** | System: a Sun-centred view, one gesture from the Earth-centred one | L | commits on PR #11 | planned |
 | **E** | Instrument: the `/cosmos` page redone in the look of the immersive landing | L | commits on PR #11 | brief in progress |
@@ -49,6 +50,14 @@ Follow-up from Wave A: on Fast 4G the ignition still starts about 2.3 s after na
 ## Wave B: planets
 
 Mercury, Venus, Mars, Jupiter and Saturn on the ring at their true ecliptic longitude (the same convention as the Sun and Moon), labelled in the existing style, with size and glow from apparent magnitude. For each: its constellation, distance (AU and light-minutes), angle from the Sun (morning or evening sky) and a retrograde cue. A "Wanderers" list in the readout answers "where are they relative to Earth?". Positions from `astronomy-engine`; the maths is pure and unit-tested in `lib/`. The owner named Mars, Venus and Jupiter; the other two cost nothing extra.
+
+Built and verified 2026-12-04, evidence in [`perf/wave-b-results.md`](perf/wave-b-results.md):
+
+- [x] **The ephemeris layer** (`lib/skyPlanets.ts`, pure and tested against independent routes): longitude and latitude, distance, magnitude, angle from the Sun, morning or evening, retrograde, constellation (the same 13 sectors).
+- [x] **Drawing:** the five on the ring at their true longitude, size and glow from magnitude, a name just inside the ring, the dimmer of two close planets gives way, a planet in the Sun's glow leaves its name out.
+- [x] **Wanderers in the Menu:** five rows that follow the instant on screen; choosing one rings that planet for a few seconds and brightens its name.
+- [x] **Edge markers:** every planet beyond the screen (a phone crops the ring at the sides, in every view) has its name at that edge with an arrow, clear of the text and the other names; no planet name is ever drawn over another.
+- [ ] Tap a planet on the sky to highlight it: not built (the renderer picks no bodies on a tap today, so it is not the cheap extension the plan allowed for).
 
 Not in B: orbit diagrams (Wave D), moons, parallax, Uranus and Neptune.
 

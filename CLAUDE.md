@@ -86,15 +86,19 @@ DOM text, canvas count, requests and pixels.
   geolocation prompt), `t=` (freeze model time), `cap=1` (with `t=`: no SIMULATED badge, for stills), `intro=0|1`,
   `hand=mirror|physical`, `tour=0|1`, `tourMs=idle,dwell`, `stand=near|far`, `faint=0`, `grid=1`, `perf=1`.
 - **Where things live.** Pure, tested model: `src/lib/sky*.ts` (camera, framing, heading, layout, scrub, time keys, tour,
-  Moon glyph, `skyQuality.ts` = dynamic resolution + fps watchdog) plus `lib/glParams.ts`, `lib/glSettings.ts` (Menu
+  Moon glyph, `skyQuality.ts` = dynamic resolution + fps watchdog; the five planets: `skyPlanets.ts` = ephemeris,
+  `skyPlanetLook.ts` = size, colour, name priority, highlight, `skyWanderers.ts` = the Menu rows' words,
+  `skyEdgeMarkers.ts` = where the name of a planet beyond the screen edge stands: a phone crops the ring) plus `lib/glParams.ts`, `lib/glSettings.ts` (Menu
   settings, remembered in localStorage, the URL wins). GL code: `src/gl/` (`renderer.ts` orchestrates, `scene.ts` draws,
-  `core/` thin GL wrappers, `labels.ts`, `keys.ts`, `input.ts`, `perf.ts`, `menu.tsx` + `credits.ts` = the Menu section,
-  `gl.css`). All of it is one lazy chunk (`import('../gl')`). Canvas 2D paints first and is the permanent fallback
+  `core/` thin GL wrappers, `labels.ts`, `planets.ts` (per-frame planet data, `shaders/planets.ts`), `keys.ts`, `input.ts`, `perf.ts`, `menu.tsx` +
+  `credits.ts` = the Menu section with the Wanderers, `gl.css`). All of it is one lazy chunk (`import('../gl')`). Canvas 2D paints first and is the permanent fallback
   (no WebGL2, context lost twice, or under 20 fps for 5 s).
 - **Guardrails.** Initial route at most +5 kB gzip over `main`: new code goes in the lazy chunk or a GL-only `lib/`
   module, and Tailwind classes under `src/gl/**` in the lazy sheet `gl.css` (scoped under `.gl-root`, its own
   `tailwind.gl.config.cjs`; the main config excludes `src/gl/**`). No new runtime dependency, no third-party request,
-  no binary asset without asking first. Honour `prefers-reduced-motion`. Prefer Menu and keyboard to new chrome.
+  no binary asset without asking first. `astronomy-engine` is one module shared with the HUD: an export only the GL path calls
+  still lands in the main chunk (`Illumination` alone cost +0.7 kB gzip), so check the build and port a small formula into a
+  GL-only `lib/` module (tested against the library) instead. Honour `prefers-reduced-motion`. Prefer Menu and keyboard to new chrome.
 - **Layout contract.** `lib/skyLayout.ts` (`SPEC`, `STRIP`), `lib/skyOverlayModel.ts` and the overlay CSS
   (`SkyOverlay.tsx`, `SkyMenu.tsx`) change together; `node scripts/capture/overlap.mjs` must report 0 overlaps.
 - **Assets and credits.** Every file in `public/tex/manifest.json` needs a credit in `src/gl/credits.ts` (a test fails
@@ -132,12 +136,12 @@ npm ci          # install (package-lock.json is committed)
 npm run dev      # Vite dev server (may pick 5174+ if 5173 busy — use printed URL)
 npm run build    # tsc -b (typecheck) THEN vite build
 npm run lint      # eslint . over **/*.{ts,tsx}
-npm run test      # Vitest: pure functions in src/lib/*.test.ts, plus src/gl/credits.test.ts
+npm run test      # Vitest: pure functions in src/lib/*.test.ts, plus src/gl/credits.test.ts and src/gl/planets.test.ts
 npm run preview   # serve the production build
 ```
 
 Vitest covers the pure functions in `src/lib/` (sky math, model clock,
-starfield, formatting) and `src/gl/credits.test.ts` (every shipped asset has a credit). UI verification is done with Playwright MCP smoke tests
+starfield, formatting) and in `src/gl/` `credits.test.ts` (every shipped asset has a credit) and `planets.test.ts` (where a planet is on the screen and when its name can show). UI verification is done with Playwright MCP smoke tests
 against a running dev server (see checklist below).
 
 ## Working conventions (from .github/copilot-instructions.md)
