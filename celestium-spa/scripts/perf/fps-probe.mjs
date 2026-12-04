@@ -5,6 +5,7 @@
 //
 //   node scripts/perf/fps-probe.mjs [--base http://localhost:5199] [--secs 8] [--tiers lite,standard,cinematic]
 //        [--throttle 1,4,6] [--views 1280x800@1,1920x1080@2,390x844@2] [--out ../docs/perf/m0-probe.json] [--no-gpu-timer]
+//        [--query '&frame=mysky'] [--hold ArrowRight]
 //
 // --no-gpu-timer hides EXT_disjoint_timer_query_webgl2 from the page (Safari and Firefox do not have it), so the
 // resolution controller has to tell CPU from GPU by the page's own draw time alone.
@@ -23,6 +24,8 @@ const SECS = +arg('--secs', 8);
 const TIERS = arg('--tiers', 'lite,standard,cinematic').split(',');
 const THROTTLES = arg('--throttle', '1,4,6').split(',').map(Number);
 const NO_TIMER = process.argv.includes('--no-gpu-timer');
+const QUERY = arg('--query', '');                  // more URL switches, for another view
+const HOLD = arg('--hold', null);                  // a key held while measuring (ArrowRight turns time: everything moves)
 const VIEWS = arg('--views', '1280x800@1,1920x1080@2,390x844@2').split(',').map((v) => {
     const [size, dpr] = v.split('@');
     const [w, h] = size.split('x').map(Number);
@@ -51,9 +54,10 @@ for (const v of VIEWS) {
             await cdp.send('Emulation.setCPUThrottlingRate', { rate });
             const row = { view: `${v.w}x${v.h}@${v.dpr}x`, tier, throttle: rate };
             try {
-                await page.goto(`${BASE}/?gl=1&perf=1&q=${tier}&intro=0`, { waitUntil: 'load' });
+                await page.goto(`${BASE}/?gl=1&perf=1&q=${tier}&intro=0${QUERY}`, { waitUntil: 'load' });
                 await page.waitForSelector('canvas[data-gl-ready="1"]', { timeout: 90000 });
                 await page.waitForTimeout(2500);                                          // dip, fade, texture fade-in, JIT warm-up
+                if (HOLD) await page.keyboard.down(HOLD);
                 await page.evaluate(() => window.__celestium.reset());
                 await page.waitForTimeout(SECS * 1000);
                 const s = await page.evaluate(() => window.__celestium.perf());
