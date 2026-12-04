@@ -1,6 +1,6 @@
 // The God String, Σ :: Ω . α . λ | ρ, as one line of rolling digits. Each symbol can be focused, tapped or hovered for
 // its card (what it is, its value, where it is in the picture). Self-contained, so the landing can take it over later.
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 
 import { SlotCounter } from '../../components/common/SlotCounter';
@@ -24,7 +24,7 @@ interface Props {
     onSelect: (key: SymbolKey | null) => void;
 }
 
-export function CoordinateLine({ aeon, epoch, alpha, arc, lambda, rho, focus, onSelect }: Props): ReactElement {
+export const CoordinateLine = memo(function CoordinateLine({ aeon, epoch, alpha, arc, lambda, rho, focus, onSelect }: Props): ReactElement {
     const rootRef = useRef<HTMLDivElement>(null);
 
     // A press anywhere else closes the card (iOS does not focus a button on tap, so blur alone would not).
@@ -95,4 +95,4 @@ export function CoordinateLine({ aeon, epoch, alpha, arc, lambda, rho, focus, on
             )}
         </div>
     );
-}
+});
