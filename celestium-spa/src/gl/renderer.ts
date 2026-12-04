@@ -444,7 +444,10 @@ class Renderer implements GlHandle {
         if (on === this.system.on) return;
         if (on) {
             this.system.back = this.sky.on ? 'mysky' : this.earthFrame();
-            if (this.system.m === 0) this.system.pitch = this.system.yaw = null;
+            if (this.system.m === 0) {                       // from the Dial it opens top-down (the Dial looks down the Earth's axis, not ours)
+                this.system.yaw = null;
+                this.system.pitch = this.system.back === 'dial' ? PITCH_DIAL_DEG : null;
+            }
         } else this.system.focus = null;
         this.system.on = on;
         if (this.revealed) this.nameCanvases(true);
@@ -904,7 +907,7 @@ class Renderer implements GlHandle {
         }
         const o = m > 0 ? this.systemFrame : null;
         const narrow = this.cssW < 768 || this.cssH < 480;           // no rhythm controls there
-        if (o) this.labels.setNote(systemNote(o.earthLon, o.earthAu, !frame.frozen && this.paused === null && this.rate < 5, narrow), s.dim * smoother(m));
+        if (o) this.labels.setNote(systemNote(o.earthLon, o.earthAu, !frame.frozen && this.paused === null && this.rate < 5, narrow, o.sight !== null), s.dim * smoother(m));
         else this.labels.setNote(inSky && f ? skyNote(this.look, this.observer.place, f.sun.alt) : null, s.dim);
         this.labels.setTitle(ig ? ig.parts.title : 0);
         this.publishBodies(s);

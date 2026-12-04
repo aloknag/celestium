@@ -109,6 +109,14 @@ describe('the words', () => {
         expect(systemNote(359.7, 1.0167, true, true)).toBe('Earth 0° round the Sun · 1.017 AU\nNot to scale · drag the Earth');
         expect(systemNote(12, 1, false, false)).toBe('Earth 12° round the Sun · 1.000 AU\nDistances and sizes not to scale');
     });
+    it('say why a planet\'s sight line bends while one is drawn, each line short enough for a 320 px phone', () => {
+        expect(systemNote(12, 1, false, false, true)).toBe('Earth 12° round the Sun · 1.000 AU\nSqueezed distances bend the sight line');
+        expect(systemNote(12, 1, true, false, true)).toBe('Earth 12° round the Sun · 1.000 AU\nSqueezed distances bend lines · try YEAR');
+        expect(systemNote(12, 1, true, true, true).split('\n')[1]).toBe('Squeezed distances bend the sight line');
+        for (const narrow of [true, false]) for (const bent of [true, false]) for (const now of [true, false]) {
+            for (const line of systemNote(359, 1.0167, now, narrow, bent).split('\n')) expect(line.length).toBeLessThanOrEqual(narrow ? 39 : 45);
+        }
+    });
 });
 
 describe('the fit on the screen', () => {

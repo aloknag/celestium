@@ -97,6 +97,10 @@ export function systemFraming(w: number, h: number, fit: SystemFit): Framing {
 
 export const systemPose = (pitchDeg: number, yawDeg: number): CameraPose => orbit(pitchDeg * RAD, yawDeg * RAD);
 
-// System's line of words: where the Earth is on its orbit, that the view is not to scale, and at NOW what moves it.
-export const systemNote = (lonDeg: number, au: number, atNow: boolean, narrow: boolean): string =>
-    `Earth ${Math.round(lonDeg) % 360}° round the Sun · ${au.toFixed(3)} AU\n${atNow ? (narrow ? 'Not to scale · drag the Earth' : 'Not to scale · try YEAR') : 'Distances and sizes not to scale'}`;
+// System's words: where the Earth is on its orbit, then that the view is not to scale and at NOW what moves it. While a
+// planet's sight line is drawn it says why the line bends, so nobody takes the curve for light bending. Each line fits a phone.
+export function systemNote(lonDeg: number, au: number, atNow: boolean, narrow: boolean, bent = false): string {
+    const scale = bent ? (atNow && !narrow ? 'Squeezed distances bend lines · try YEAR' : 'Squeezed distances bend the sight line')
+        : atNow ? (narrow ? 'Not to scale · drag the Earth' : 'Not to scale · try YEAR') : 'Distances and sizes not to scale';
+    return `Earth ${Math.round(lonDeg) % 360}° round the Sun · ${au.toFixed(3)} AU\n${scale}`;
+}

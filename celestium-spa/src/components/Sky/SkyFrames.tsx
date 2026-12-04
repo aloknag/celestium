@@ -39,7 +39,7 @@ export function SkyFrames({ frame, onFrame }: SkyFramesProps): ReactElement | nu
                         title={f.title}
                         onClick={() => onFrame(f.frame)}
                         style={{ fontSize: 10.5, letterSpacing: '0.07em', minWidth: 48, padding: '0 7px' }}
-                        className={`relative h-[34px] touch-manipulation rounded-full border bg-[rgba(16,21,38,0.5)] font-sky-mono backdrop-blur-[6px] transition-all duration-200 before:absolute before:-inset-x-0.5 before:-inset-y-[5px] before:content-[''] ${FOCUS} ${
+                        className={`relative h-[34px] touch-manipulation rounded-full border bg-[rgba(16,21,38,0.5)] font-sky-mono backdrop-blur-[6px] transition-all duration-200 before:absolute before:-inset-x-0.5 before:-inset-y-[6px] before:content-[''] ${FOCUS} ${
                             active
                                 ? 'border-[rgba(255,206,138,0.55)] text-night-sun shadow-[0_0_16px_rgba(255,206,138,0.18)]'
                                 : 'border-[rgba(190,205,255,0.16)] text-night-dim hover:text-night-text'

@@ -1,8 +1,8 @@
 // Interaction checks for the GPU landing, driven through Edge with real pointer events, plus the frames for the
 // evidence sheets: scrub (8 frames while dragging the Earth, then the snap back), tilt (the Dial-to-Stand orbit),
 // the ignition (a frame every 350 ms), the frame chips, double-tap reset, the planets (Wave B: where they are, the Menu's
-// Wanderers, the highlight, YEAR, mirrored, keyboard, a phone), My Sky (Wave C), reduced motion.
-//   node scripts/capture/interact.mjs [--base http://localhost:5199] [--out ../docs/capture/t6] [--only ignition,scrub,tilt,frozen,menu,keys,tour,moon,credits,planets,title,mysky,reduced]
+// Wanderers, the highlight, YEAR, mirrored, keyboard, a phone), My Sky (Wave C), System (Wave D), reduced motion.
+//   node scripts/capture/interact.mjs [--base http://localhost:5199] [--out ../docs/capture/t6] [--only ignition,scrub,tilt,frozen,menu,keys,tour,moon,credits,planets,title,mysky,system,reduced]
 // Prints PASS / FAIL per check and exits 1 if any failed. Stills go to the out folder (gitignored).
 import { chromium } from 'playwright-core';
 import * as Astronomy from 'astronomy-engine';
@@ -301,7 +301,7 @@ if (want('keys')) {
         stops.push(await page.evaluate(() => { const e = document.activeElement; if (!e || e === document.body) return null; const cs = getComputedStyle(e); return { name: (e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 14), ring: cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) >= 2 }; }));
     }
     const named = stops.filter(Boolean);
-    check('a11y: every control reached with Tab shows a focus ring, and the menu button, four chips and five rhythm buttons are among them', named.length >= 10 && named.every((s) => s.ring), named.map((s) => `${s.name}${s.ring ? '' : ' (NO RING)'}`).join(' | '));
+    check('a11y: every control reached with Tab shows a focus ring, and the menu button, five chips and five rhythm buttons are among them', named.length >= 11 && named.every((s) => s.ring), named.map((s) => `${s.name}${s.ring ? '' : ' (NO RING)'}`).join(' | '));
     check('keys: no console errors', errors.length === 0, errors.join(' | '));
     await ctx.close();
 }
@@ -958,6 +958,173 @@ if (want('mysky')) {
         check('mysky: 320 px: four chips in one row on screen, none wrapped', boxes.length === 4 && boxes.every((r) => r.x0 >= 0 && r.x1 <= 320 && r.h <= 36 && Math.abs(r.y0 - boxes[0].y0) < 1), boxes.map((r) => `${Math.round(r.x0)}-${Math.round(r.x1)}`).join(' '));
         await page.screenshot({ path: path.join(OUT, 'mysky-320.png') });
         check('mysky: phone: no console errors', errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+}
+
+// ---- System (Wave D) -----------------------------------------------------------------------------------------
+const inSystem = (page) => page.waitForFunction(() => { const b = JSON.parse(document.querySelector('canvas[data-sky="gl"]').dataset.glBodies ?? '{}'); return b.view === 'system' && b.m === 1 && b.orbits; }, null, { timeout: 8000 }).then(() => true, () => false);
+const segDistance = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p.x - a[0]) * dx + (p.y - a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(p.x - a[0] - t * dx, p.y - a[1] - t * dy); };
+const toPolyline = (p, pts) => Math.min(...pts.map((a, i) => segDistance(p, a, pts[(i + 1) % pts.length])));
+const planetLon = (name, t) => Astronomy.Ecliptic(Astronomy.GeoVector(Astronomy.Body[name], new Date(t), true)).elon;
+const onRing = (b, lon) => {
+    const a = (lon * Math.PI) / 180, p = [b.ring.R * Math.cos(a), b.ring.R * Math.sin(a), 0], v = b.vp;
+    const c = [0, 1, 2, 3].map((i) => v[i] * p[0] + v[4 + i] * p[1] + v[8 + i] * p[2] + v[12 + i]);
+    return [((c[0] / c[3] + 1) / 2) * b.w, ((1 - c[1] / c[3]) / 2) * b.h];
+};
+// the highlighted planet's line ends where the ephemeris puts the planet on the ring, and the lit sector holds that longitude
+function lineEndsRight(b) {
+    const lon = planetLon(b.sight.n, b.t), end = b.sight.pts[b.sight.pts.length - 1], want = onRing(b, lon);
+    const [s0, s1] = b.sight.sector;
+    return { off: Math.hypot(end[0] - want[0], end[1] - want[1]), inSector: ((lon - s0 + 360) % 360) < s1 - s0, lon };
+}
+if (want('system')) {
+    const T0 = '2026-12-01T12:00:00Z';
+    {   // in by the URL: where everything is
+        const { ctx, page, errors } = await open(`intro=0&cap=1&frame=system&t=${T0}`);
+        check('system: ?frame=system opens it, its chip pressed', (await inSystem(page)) && (await pressed(page)) === 'system', await pressed(page));
+        await wait(page, 600);
+        const b = await bodies(page);
+        const off = b.planets.map((p) => toPolyline(p, b.orbits[p.n]));
+        check('system: every planet stands on its orbit (within 2.5 px), and the Earth on its own', Math.max(...off, toPolyline(b.earth, b.orbits.Earth)) < 2.5, `${off.map((d) => d.toFixed(1)).join(' ')}; Earth ${toPolyline(b.earth, b.orbits.Earth).toFixed(1)}`);
+        const r = (p) => Math.hypot(p.x - b.sun.x, p.y - b.sun.y);
+        check('system: the Sun is in the middle, the Earth about 0.98 AU out, Saturn the farthest', Math.abs(b.sun.x - b.w / 2) < 3 && Math.abs(b.earth.au - 0.985) < 0.02 && b.planets.every((p) => r(p) <= r(b.planets[4]) * 1.3), `au ${b.earth.au}`);
+        const note = await noteText(page);
+        check('system: the words: the Earth on its orbit, not to scale, and at NOW try YEAR', /Earth \d+° round the Sun · 0\.98\d AU/.test(note) && note.includes('Not to scale · try YEAR'), note.replace('\n', ' / '));
+        await page.screenshot({ path: path.join(OUT, 'system.png') });
+        check('system: no console errors', errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+    {   // in and out by the chip, the keyboard and taps on the Sun and the Earth; the move takes about a second and a half
+        const { ctx, page, errors } = await open('intro=0&cap=1&frame=float');
+        await wait(page, 1200);
+        await chip(page, 'SYSTEM').click();
+        const t0 = Date.now();
+        let mid = 0, done = Infinity;
+        while (Date.now() - t0 < 4000) { const b = await bodies(page); if (b.view === 'system') { if (b.m > 0.2 && b.m < 0.8) mid++; if (b.m === 1) { done = Date.now() - t0; break; } } await wait(page, 40); }
+        check('system: the chip moves there in about a second and a half, through the in-between', done > 1100 && done < 2800 && mid >= 3, `${done} ms, ${mid} frames half way`);
+        check('system: the canvas is renamed', (await page.locator('canvas[data-sky="gl"]').getAttribute('aria-label'))?.startsWith('The sky seen from the Sun'));
+        await chip(page, 'FLOAT').click();
+        check('system: the FLOAT chip comes back to the Earth', (await onEarth(page)) && (await pressed(page)) === 'float', await pressed(page));
+        await chip(page, 'SYSTEM').focus();
+        await page.keyboard.press('Enter');
+        check('system: Enter on the focused SYSTEM chip goes there', await inSystem(page));
+        await chip(page, 'FLOAT').click();
+        await onEarth(page); await wait(page, 1200);
+        const f = await bodies(page);
+        await page.mouse.click(f.sun.x, f.sun.y);
+        check('system: a tap on the Sun in an Earth view goes there', await inSystem(page), `tap at ${f.sun.x},${f.sun.y}`);
+        await wait(page, 500);
+        const s = await bodies(page);
+        await page.mouse.click(s.earth.x, s.earth.y);
+        check('system: a tap on the Earth there comes back to the view you came from (Float)', (await onEarth(page)) && (await pressed(page)) === 'float', await pressed(page));
+        await chip(page, 'DIAL').click(); await wait(page, 1400);
+        const d = await bodies(page);
+        await page.mouse.click(d.sun.x, d.sun.y);
+        await inSystem(page); await wait(page, 500);
+        const top = await bodies(page);
+        await page.mouse.click(top.earth.x, top.earth.y);
+        check('system: from the Dial it opens top-down, and a tap on the Earth goes back to the Dial', Math.abs(top.pitch - 90) < 0.5 && (await onEarth(page)) && (await pressed(page)) === 'dial', `pitch ${top.pitch}, ${await pressed(page)}`);
+        check('system: in and out: no console errors', errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+    {   // time: a drag along the orbit, the arrows, N; the view turns when dragged elsewhere
+        const { ctx, page, errors } = await open(`intro=0&cap=1&frame=system&t=${T0}`);
+        await inSystem(page); await wait(page, 600);
+        const a = await bodies(page);
+        const orbit = a.orbits.Earth;
+        let i0 = 0;
+        orbit.forEach((p, i) => { if (Math.hypot(p[0] - a.earth.x, p[1] - a.earth.y) < Math.hypot(orbit[i0][0] - a.earth.x, orbit[i0][1] - a.earth.y)) i0 = i; });
+        await page.mouse.move(a.earth.x, a.earth.y); await page.mouse.down();
+        for (let k = 1; k <= 8; k++) await page.mouse.move(...orbit[(i0 + k) % orbit.length], { steps: 2 });
+        await wait(page, 200);
+        const b = await bodies(page);
+        const days = (b.t - a.t) / 86400e3;
+        check('system: dragging the Earth along its orbit turns months: eight samples on is about 32 days', days > 28 && days < 37 && (await status(page)) === 'Simulated', `${days.toFixed(1)} days, ${await status(page)}`);
+        await page.mouse.up();
+        check('system: letting go eases back to now', await statusIs(page, 'Live sky'), await status(page));
+        await page.keyboard.press('ArrowRight'); await wait(page, 400);
+        const c = await bodies(page);
+        check('system: an arrow steps about a day', Math.abs((c.t - a.t) / 86400e3 - 1) < 0.05, `${((c.t - a.t) / 86400e3).toFixed(3)} days`);
+        await page.keyboard.press('n');
+        check('system: N returns to now', await statusIs(page, 'Live sky'), await status(page));
+        await page.mouse.move(a.sun.x + 260, a.sun.y + 150); await page.mouse.down(); await page.mouse.move(a.sun.x + 160, a.sun.y + 250, { steps: 8 }); await page.mouse.up();
+        await wait(page, 600);
+        const d = await bodies(page);
+        check('system: dragging elsewhere turns and tips the view, and time does not move', Math.abs(d.yaw - a.yaw) > 20 && d.pitch > a.pitch + 10 && Math.abs(d.t - a.t) < 1000, `yaw ${a.yaw} -> ${d.yaw}, pitch ${a.pitch} -> ${d.pitch}`);
+        await page.mouse.dblclick(a.sun.x + 260, a.sun.y + 150); await wait(page, 700);
+        check('system: a double tap puts the view back', Math.abs((await bodies(page)).pitch - a.pitch) < 0.5);
+        check('system: time: no console errors', errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+    {   // the sight lines: chosen from the Menu or tapped; the Menu says the Mirrored setting does not apply
+        const { ctx, page, errors } = await open(`intro=0&cap=1&frame=system&t=${T0}`);
+        await inSystem(page); await wait(page, 600);
+        check('system: no planet line until one is chosen', (await bodies(page)).sight === null);
+        await page.locator('[data-sky="menu-button"]').click(); await wait(page, 800);
+        check('system: the Menu says the Mirrored setting does not apply', (await page.locator('#sky-menu').innerText()).includes('Not used in System'));
+        await page.locator('[data-wanderer="Mars"]').click(); await wait(page, 5200);        // longer than the Earth views' highlight: it stays
+        const m = await bodies(page);
+        const r = m.sight ? lineEndsRight(m) : null;
+        check('system: a planet chosen in the Menu draws its line from the Earth, kept, ending where the ephemeris puts it on the ring', m.sight?.n === 'Mars' && r.off < 2 && r.inSector && Math.hypot(m.sight.pts[0][0] - m.earth.x, m.sight.pts[0][1] - m.earth.y) < 2, m.sight ? `${m.sight.n}: ${r.off.toFixed(2)} px at ${r.lon.toFixed(1)} deg` : 'none');
+        const words = await noteText(page);
+        check('system: while a planet line is drawn the words say why it bends', words.includes('Squeezed distances bend'), words.replace('\n', ' / '));
+        const mars = m.planets.find((p) => p.n === 'Mars');
+        check('system: the line passes through the planet', m.sight && Math.hypot(m.sight.pts[1][0] - mars.x, m.sight.pts[1][1] - mars.y) < 2);
+        await page.screenshot({ path: path.join(OUT, 'system-sight.png') });
+        await page.mouse.click(mars.x, mars.y); await wait(page, 300);
+        check('system: a tap on that planet takes its line away', (await bodies(page)).sight === null);
+        const j = (await bodies(page)).planets.find((p) => p.n === 'Jupiter');
+        await page.mouse.click(j.x, j.y); await wait(page, 300);
+        const bj = await bodies(page);
+        check('system: a tap on another draws its own, ending right', bj.sight?.n === 'Jupiter' && lineEndsRight(bj).off < 2, bj.sight ? `${lineEndsRight(bj).off.toFixed(2)} px` : 'none');
+        check('system: sight lines: no console errors', errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+    {   // YEAR: Mars's retrograde in front of your eyes
+        const { ctx, page, errors } = await open(`intro=0&cap=1&frame=system&t=${T0}`);
+        await inSystem(page);
+        await page.locator('[data-sky="menu-button"]').click(); await wait(page, 600);
+        await page.locator('[data-wanderer="Mars"]').click();
+        await page.locator('[data-sky="controls"] button', { hasText: 'YEAR' }).click();
+        const seen = [];
+        for (let k = 0; k < 90; k++) { const b = await bodies(page); if (b.sight) seen.push([b.t, b.sight.lon, lineEndsRight(b).off]); await wait(page, 220); }
+        const turns = [];
+        for (let k = 1; k < seen.length; k++) { const d = ((seen[k][1] - seen[k - 1][1] + 540) % 360) - 180; if (Math.abs(d) < 1e-9) continue; const s = Math.sign(d); if (!turns.length || turns[turns.length - 1].s !== s) turns.push({ s, at: new Date(seen[k][0]).toISOString().slice(0, 10) }); }
+        check('system: at the YEAR rate Mars\'s line runs forward, back (its retrograde) and forward again', turns.length >= 3 && turns[0].s === 1 && turns[1].s === -1 && turns[2].s === 1 && turns[1].at > '2027-01-01' && turns[1].at < '2027-02-01', turns.map((t) => `${t.s > 0 ? 'forward' : 'back'} from ${t.at}`).join(', '));
+        check('system: and ends on the ring where the ephemeris says all the way', seen.length > 40 && Math.max(...seen.map((x) => x[2])) < 3, `${seen.length} samples, worst ${Math.max(...seen.map((x) => x[2])).toFixed(2)} px`);
+        check('system: YEAR: no console errors', errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+    {   // reduced motion: at once; the tour never goes there
+        const { ctx, page, errors } = await open('intro=0&cap=1&frame=float', { reduced: true });
+        await wait(page, 1200);
+        await chip(page, 'SYSTEM').click(); await wait(page, 300);
+        check('system: reduced motion: there at once', (await bodies(page)).m === 1);
+        await chip(page, 'FLOAT').click(); await wait(page, 300);
+        check('system: reduced motion: and back at once', (await bodies(page)).view === undefined);
+        check('system: reduced motion: no console errors', errors.length === 0, errors.join(' | '));
+        await ctx.close();
+        const t = await open('intro=0&tour=1&tourMs=1000,1000');
+        const seen = await watchFrames(t.page, 6000);
+        check('system: the auto tour keeps to Float, Stand and Dial', seen.length >= 4 && seen.every((s) => s.frame !== 'system'), seen.map((s) => s.frame).join(' > '));
+        await chip(t.page, 'SYSTEM').click();
+        const kept = await watchFrames(t.page, 4000);
+        check('system: and stays out while you are in System', kept.every((s) => s.frame === 'system') || (kept.length === 2 && kept[1].frame === 'system'), kept.map((s) => s.frame).join(' > '));
+        await t.ctx.close();
+    }
+    {   // a phone: five chips in one row at 320 px, each a 44 px target; the words say to drag the Earth
+        const { ctx, page, errors } = await open(`intro=0&cap=1&t=${T0}`, { w: 320, h: 568, dpr: 2 });
+        await wait(page, 1200);
+        await chip(page, 'SYSTEM').click(); await inSystem(page); await wait(page, 600);
+        const chips = await page.locator('[data-sky="frames"] button').evaluateAll((els) => els.map((e) => {
+            const r = e.getBoundingClientRect(), x = r.left + r.width / 2, hits = [r.top - 4.8, r.bottom + 4.8].map((y) => document.elementFromPoint(x, y)?.closest('button') === e);
+            return { x0: r.left, x1: r.right, y0: r.top, h: r.height, tall: hits.every(Boolean) };
+        }));
+        check('system: 320 px: five chips in one row on screen, none overlapping, each a 44 px target', chips.length === 5 && chips.every((c, k) => c.x0 >= 0 && c.x1 <= 320 && c.tall && Math.abs(c.y0 - chips[0].y0) < 1 && (k === 0 || c.x0 >= chips[k - 1].x1)), chips.map((c) => `${Math.round(c.x0)}-${Math.round(c.x1)}${c.tall ? '' : ' (SHORT)'}`).join(' '));
+        check('system: phone: the words say to drag the Earth', (await noteText(page)).includes('drag the Earth'), await noteText(page));
+        await page.screenshot({ path: path.join(OUT, 'system-320.png') });
+        check('system: phone: no console errors', errors.length === 0, errors.join(' | '));
         await ctx.close();
     }
 }

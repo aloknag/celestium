@@ -110,7 +110,7 @@ export class SystemLayer {
         // the camera, from the Earth view's to the System one
         const eyeA = normalize(a.eye);
         const yawDeg = i.yawDeg ?? Math.atan2(-a.up[1], -a.up[0]) / RAD;
-        const pitchDeg = i.pitchDeg ?? (Math.asin(clamp(eyeA[2], -1, 1)) / RAD > 80 ? 90 : fit.pitchDeg);
+        const pitchDeg = i.pitchDeg ?? fit.pitchDeg;
         const pose = systemPose(pitchDeg, yawDeg);
         const eyeDir = normalize(lerp3(eyeA, pose.eyeDir, m));
         const upRaw = lerp3(a.up, pose.up, m);
