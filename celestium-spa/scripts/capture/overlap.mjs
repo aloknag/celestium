@@ -11,7 +11,7 @@
 // rectangle must sit inside a modelled one, so a CSS change in the overlay shows up here.
 //
 // From celestium-spa/, with the dev server or a preview running:
-//   node scripts/capture/overlap.mjs [--base http://localhost:5199] [--only 1280x800] [--frames float,stand,dial] [--quick]
+//   node scripts/capture/overlap.mjs [--base http://localhost:5199] [--only 1280x800] [--frames float,stand,dial] [--quick] [--approach-only]
 // Output: docs/capture/t4b/overlap.json (gitignored) and a summary on stdout. Exit code 1 if anything overlaps.
 import { chromium } from 'playwright-core';
 import path from 'node:path';
@@ -23,11 +23,12 @@ const BASE = arg('--base', 'http://localhost:5199');
 const ONLY = arg('--only', null);
 const FRAMES = arg('--frames', 'float,stand,dial').split(',');
 const QUICK = process.argv.includes('--quick');
+const APPROACH_ONLY = process.argv.includes('--approach-only');       // only the planet names in motion at the end, not the 14 frames of each viewport
 const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'docs', 'capture', 't4b');
 mkdirSync(OUT, { recursive: true });
 
 const VIEWPORTS = [[320, 568], [390, 844], [768, 1024], [1280, 800], [1366, 768], [1920, 1080], [844, 390]]
-    .filter(([w, h]) => !ONLY || ONLY === `${w}x${h}`);
+    .filter(([w, h]) => !APPROACH_ONLY && (!ONLY || ONLY === `${w}x${h}`));
 const SEASONS = [['mar20', '2027-03-20T12:00:00Z'], ['jun21', '2027-06-21T12:00:00Z'], ['sep22', '2027-09-22T12:00:00Z'], ['dec21', '2027-12-21T12:00:00Z']];
 const DAY = '2027-01-06';                                  // Stand and Dial: the user's day, Paris, every 4 h plus local noon
 const HOURS = QUICK ? [0, 12] : [0, 4, 8, 11, 12, 16, 20];
@@ -35,6 +36,8 @@ const times = (frame) => frame === 'float' ? SEASONS : frame === 'dial' ? [['d11
     : HOURS.map((h) => [`h${String(h).padStart(2, '0')}`, `${DAY}T${String(h).padStart(2, '0')}:00:00Z`]);
 
 const PAD = 2;
+const overBox = (a, b) => a.x - a.w / 2 < b.x + b.w / 2 && a.x + a.w / 2 > b.x - b.w / 2 && a.y - a.h / 2 < b.y + b.h / 2 && a.y + a.h / 2 > b.y - b.h / 2;
+const touching = (ls) => ls.flatMap((l, i) => ls.slice(i + 1).filter((m) => overBox(l, m)).map((m) => [l.n, m.n]));
 const hit = (x, y, rs, m = 0) => rs.some((r) => x >= r.x0 - m && x <= r.x1 + m && y >= r.y0 - m && y <= r.y1 + m);
 const boxHit = (b, rs) => rs.some((r) => b.x - b.w / 2 - PAD < r.x1 && b.x + b.w / 2 + PAD > r.x0 && b.y - b.h / 2 - PAD < r.y1 && b.y + b.h / 2 + PAD > r.y0);
 const discHit = (x, y, rad, rs) => rs.some((r) => Math.hypot(Math.max(r.x0 - x, 0, x - r.x1), Math.max(r.y0 - y, 0, y - r.y1)) < rad);
@@ -96,6 +99,8 @@ for (const [w, h] of VIEWPORTS) {
                 planetsOverText: (b.planets ?? []).filter((p) => p.g >= 0.3 && hit(p.x, p.y, rects, PAD)).length,          // a planet disc with real light on it, over text
                 planetsAtEdge: (b.planets ?? []).filter((p) => p.g >= 0.3 && nearEdge(p.x, p.y, 3)).length,
                 planetNames: (b.planets ?? []).length === 5 && ['MERCURY', 'VENUS', 'MARS', 'JUPITER', 'SATURN'].every((n) => b.labels.some((l) => l.n === n)) ? 5 : 0,   // their names are in the label list the two checks below read
+                labelsOverLabels: touching(b.labels.filter((l) => l.v)).length,                                           // any two names drawn on each other, the Moon's and the Sun's sector's included
+                markersMissing: (b.planets ?? []).filter((p) => (p.x < 0 || p.x > w || p.y < 0 || p.y > h) && !b.labels.some((l) => l.n === p.n.toUpperCase() && l.v)).length,   // a planet beyond the screen with no marker at its edge
                 labelsOverText: b.labels.filter((l) => l.v && boxHit(l, rects)).length,
                 labelsAtEdge: b.labels.filter((l) => l.v && nearEdge(l.x - l.w / 2, l.y - l.h / 2, 12 - 0.5) || l.v && nearEdge(l.x + l.w / 2, l.y + l.h / 2, 12 - 0.5)).length,
                 earthOverText: discHit(b.earth.x, b.earth.y, b.earth.r, rects) || b.earth.x - b.earth.r < 12 || b.earth.y - b.earth.r < 12 || b.earth.x + b.earth.r > w - 12 || b.earth.y + b.earth.r > h - 12 ? 1 : 0,
@@ -117,22 +122,62 @@ for (const [w, h] of VIEWPORTS) {
                 ringTop: Math.round(Math.min(...ys)), ringBottom: Math.round(Math.max(...ys)), ringFadedByMask: found.ringFadedByMask, earthR: b.earth.r,
                 textRects: rects.length };
             results.push(row);
-            const bad = found.ringInText + found.moonRingInText + found.ringAtEdge + found.planetsOverText + found.planetsAtEdge + (found.planetNames === 5 ? 0 : 1) + found.labelsOverText + found.labelsAtEdge + found.earthOverText + found.errors.length + found.modelDrift.length;
-            if (bad > 0 || found.sunGlowOverText) problems.push({ w, h, frame, tag, ringInText: found.ringInText, moonRingInText: found.moonRingInText, ringOff: found.ringAtEdge, planetsOverText: found.planetsOverText, planetsAtEdge: found.planetsAtEdge, planetNames: found.planetNames, labelsOverText: found.labelsOverText, labelsAtEdge: found.labelsAtEdge, earthOverText: found.earthOverText, modelDrift: found.modelDrift, sunGlowOverText: found.sunGlowOverText, sunDim: found.sunDim, errors: found.errors });
+            const bad = found.ringInText + found.moonRingInText + found.ringAtEdge + found.planetsOverText + found.planetsAtEdge + (found.planetNames === 5 ? 0 : 1) + found.labelsOverLabels + found.markersMissing + found.labelsOverText + found.labelsAtEdge + found.earthOverText + found.errors.length + found.modelDrift.length;
+            if (bad > 0 || found.sunGlowOverText) problems.push({ w, h, frame, tag, ringInText: found.ringInText, moonRingInText: found.moonRingInText, ringOff: found.ringAtEdge, planetsOverText: found.planetsOverText, planetsAtEdge: found.planetsAtEdge, planetNames: found.planetNames, labelsOverLabels: found.labelsOverLabels, markersMissing: found.markersMissing, labelsOverText: found.labelsOverText, labelsAtEdge: found.labelsAtEdge, earthOverText: found.earthOverText, modelDrift: found.modelDrift, sunGlowOverText: found.sunGlowOverText, sunDim: found.sunDim, errors: found.errors });
             if (frame === 'float' && tag === SEASONS[0][0]) numbers.push(row);
         }
     }
     await ctx.close();
 }
+// ---- planet names against each other, in motion ---------------------------------------------------------------------------------------
+// Mars and Jupiter come together and draw apart again between February and May 2027 (they are 5 to 10 degrees apart then, close enough
+// for their names to meet). Run through it at the YEAR rate and read the geometry every 100 ms: when two names overlap, only one may be
+// drawn (opacity above 0.04), never both, so no name shows through another while it fades. On a phone the same run puts Mars and Jupiter
+// past the left edge, where their markers have to stay apart.
+const APPROACH = [[1280, 800], [390, 844]].filter(([w, h]) => !ONLY || ONLY === `${w}x${h}`);
+const approachRows = [];
+for (const [w, h] of APPROACH) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(`${BASE}/?gl=1&cap=1&intro=0&tour=0&t=2027-02-20T00:00:00Z`, { waitUntil: 'load' });
+    await page.waitForSelector('canvas[data-gl-ready="1"]', { timeout: 40000 });
+    await page.waitForTimeout(1500);
+    await page.evaluate(() => [...document.querySelectorAll('[data-sky="controls"] button')].find((b) => b.textContent.includes('YEAR')).click());   // a phone hides the chips, the button is still there
+    const NAMES = ['MERCURY', 'VENUS', 'MARS', 'JUPITER', 'SATURN'];
+    let samples = 0, met = 0, ghosts = 0, shownTwice = 0, last = 0;
+    const worst = [];
+    for (let i = 0; i < 400 && last < Date.parse('2027-05-10T00:00:00Z'); i++) {
+        const b = JSON.parse(await page.locator('canvas[data-sky="gl"]').getAttribute('data-gl-bodies'));
+        if (b.t === last) { await page.waitForTimeout(40); continue; }
+        last = b.t; samples++;
+        const planets = b.labels.filter((l) => NAMES.includes(l.n));
+        const others = b.labels.filter((l) => l.v && !NAMES.includes(l.n));
+        planets.forEach((l, k) => planets.slice(k + 1).forEach((m) => {
+            if (!overBox(l, m)) return;
+            met++;
+            if ((l.o ?? 0) > 0.04 && (m.o ?? 0) > 0.04) { ghosts++; if (worst.length < 4) worst.push(`${l.n} ${l.o} over ${m.n} ${m.o} at ${new Date(b.t).toISOString().slice(0, 10)}`); }
+        }));
+        for (const l of planets.filter((q) => (q.o ?? 0) > 0.04)) for (const m of others) if (overBox(l, m)) { ghosts++; if (worst.length < 4) worst.push(`${l.n} ${l.o} over ${m.n} at ${new Date(b.t).toISOString().slice(0, 10)}`); }
+        const shown = b.labels.filter((l) => l.v);
+        shownTwice += touching(shown).length;
+        await page.waitForTimeout(60);
+    }
+    console.error(`  approach ${w}x${h}: ${samples} samples, names met ${met} times, ghosts ${ghosts}, overlapping targets ${shownTwice}`);
+    if (ghosts + shownTwice + errors.length > 0 || samples < 30) problems.push({ w, h, frame: 'approach', tag: 'mars-jupiter', ghosts, overlappingNames: shownTwice, samples, worst, errors });
+    approachRows.push({ w, h, samples, namesMet: met, ghosts, overlappingNames: shownTwice });
+    await ctx.close();
+}
 await browser.close();
 
-writeFileSync(path.join(OUT, ONLY ? `overlap-${ONLY}.json` : 'overlap.json'), JSON.stringify({ generated: new Date().toISOString(), results, problems }, null, 1));
+writeFileSync(path.join(OUT, ONLY ? `overlap-${ONLY}.json` : 'overlap.json'), JSON.stringify({ generated: new Date().toISOString(), results, approach: approachRows, problems }, null, 1));
 console.log('\nComposition (Float, default pose):');
 console.log('viewport     ring span        Earth diameter       Moon ring (full span)  ring top..bottom');
 for (const n of numbers) {
     console.log(`${String(n.w).padStart(4)}x${String(n.h).padEnd(5)} ${String(n.ringSpanPx).padStart(5)} px ${String(n.ringSpanPct).padStart(5)}%   ${String(n.earthDiamPx).padStart(4)} px ${String(n.earthDiamPctW).padStart(5)}% w ${String(n.earthDiamPctH).padStart(5)}% h   ${String(n.moonRingSemiPx).padStart(4)} px semi (${n.moonRingSemiPctHalfW}% of w)   ${n.ringTop}..${n.ringBottom}`);
 }
-const dims = problems.filter((p) => p.sunGlowOverText && !p.ringInText && !p.moonRingInText && !p.ringOff && !p.planetsOverText && !p.planetsAtEdge && p.planetNames === 5 && !p.labelsOverText && !p.labelsAtEdge && !p.earthOverText && !p.errors.length && !p.modelDrift.length);
+const dims = problems.filter((p) => p.sunGlowOverText && !p.ringInText && !p.moonRingInText && !p.ringOff && !p.planetsOverText && !p.planetsAtEdge && p.planetNames === 5 && !p.labelsOverLabels && !p.markersMissing && !p.labelsOverText && !p.labelsAtEdge && !p.earthOverText && !p.errors.length && !p.modelDrift.length);
 const hard = problems.filter((p) => !dims.includes(p));
 console.log(`\n${results.length} frames checked. Hard overlaps (ring, labels, Earth, errors): ${hard.length}. Sun glow over text: ${dims.length + hard.filter((p) => p.sunGlowOverText).length} (renderer dims it; min dim ${Math.min(...results.map((r) => r.sunDim)).toFixed(2)}).`);
 for (const p of hard) console.log('  OVERLAP', JSON.stringify(p));

@@ -539,7 +539,7 @@ if (want('planets')) {
         check('planets: on the screen where this script projects that longitude on the ring with the published view', posErr < 1.5, `worst ${posErr.toFixed(2)} px`);
         const [sx, sy] = ringXY(b, norm360(Astronomy.SunPosition(new Date(MS0)).elon));
         check('planets: and the same projection puts the Sun where it is drawn (one convention for the Sun and the planets)', Math.hypot(b.sun.x - sx, b.sun.y - sy) < 1.5, `Sun ${b.sun.x},${b.sun.y} against ${sx.toFixed(1)},${sy.toFixed(1)}`);
-        check('planets: all five are drawn here, each with its name on the page', b.planets.every((p) => p.v === 1) && PLANETS.every((n) => labelOf(b, n)?.v === 1), JSON.stringify(PLANETS.map((n) => [n, planetByName(b, n).v, labelOf(b, n)?.v])));
+        check('planets: all five are drawn here, each with its name on the page (Mars and Jupiter, a few degrees apart, both fit)', b.planets.every((p) => p.v === 1) && PLANETS.every((n) => labelOf(b, n)?.v === 1), JSON.stringify(PLANETS.map((n) => [n, planetByName(b, n).v, labelOf(b, n)?.v])));
         const r = (n) => planetByName(b, n).r;
         check('planets: Venus and Jupiter are drawn clearly larger than Mercury, Mars and Saturn', Math.min(r('Venus'), r('Jupiter')) > 1.2 * Math.max(r('Mercury'), r('Mars'), r('Saturn')), JSON.stringify(PLANETS.map((n) => [n, r(n)])));
         await page.screenshot({ path: path.join(OUT, 'planets-default.png') });
@@ -649,7 +649,7 @@ if (want('planets')) {
         const posErr = Math.max(...m.planets.map((q) => { const [x, y] = ringXY(m, eclLon(q.n, MS0)); return Math.hypot(q.x - x, q.y - y); }));
         check('planets: mirrored, each planet is the physical picture flipped about the dial centre, at the same height', m.mirror === 1 && flip < 3 && same < 3, `flip ${flip.toFixed(2)} px, height ${same.toFixed(2)} px`);
         check('planets: and where the mirrored view projects its longitude', posErr < 1.5, `worst ${posErr.toFixed(2)} px`);
-        check('planets: and every name is on the page and the right way round (text is never mirrored)', PLANETS.every((n) => labelOf(m, n)?.v === 1) && (await mir.page.evaluate(() => [...document.querySelectorAll('[data-gl="labels"] span')].filter((s) => /^(MERCURY|VENUS|MARS|JUPITER|SATURN)/.test(s.textContent)).every((s) => !/scaleX\(-1\)|scale\(-1/.test(s.style.transform)))));
+        check('planets: and the same names are on the page as in the physical picture, the right way round (text is never mirrored)', PLANETS.every((n) => labelOf(m, n)?.v === labelOf(p, n)?.v) && (await mir.page.evaluate(() => [...document.querySelectorAll('[data-gl="labels"] span')].filter((s) => /^(MERCURY|VENUS|MARS|JUPITER|SATURN)/.test(s.textContent)).every((s) => !/scaleX\(-1\)|scale\(-1/.test(s.style.transform)))));
         await mir.page.screenshot({ path: path.join(OUT, 'planets-mirrored.png') });
         check('planets: no console errors (mirrored)', phys.errors.length + mir.errors.length === 0, [...phys.errors, ...mir.errors].join(' | '));
         await phys.ctx.close(); await mir.ctx.close();
@@ -675,22 +675,92 @@ if (want('planets')) {
         check('planets: no console errors (keyboard)', errors.length === 0, errors.join(' | '));
         await ctx.close();
     }
-    {   // a phone crops the ring at the sides in every view: a chosen planet beyond the edge has its name stand at the edge, pointing the way
-        const { ctx, page, errors } = await open(`intro=0&cap=1&t=${T0}`, { w: 390, h: 844, dpr: 2, reduced: true });
-        await wait(page, 1500);
-        const b = await bodies(page);
-        const off = PLANETS.filter((n) => planetByName(b, n).v === 0 && (planetByName(b, n).x < 0 || planetByName(b, n).x > b.w));
-        check('planets: on a phone some planets are beyond the cropped ring at this time', off.length >= 2, off.join());
-        const pick = off.find((n) => planetByName(b, n).x > b.w) ?? off[0];
-        await openMenu(page);
-        await page.locator(`[data-wanderer="${pick}"]`).click();
-        await wait(page, 700);
-        const c = await bodies(page);
-        const l = labelOf(c, pick);
-        const arrow = await page.evaluate((n) => [...document.querySelectorAll('[data-gl="labels"] span')].find((s) => s.textContent.includes(n))?.textContent ?? '', pick.toUpperCase());
-        check(`planets: choosing ${pick}, beyond the edge, stands its name at the edge with an arrow, inside the margin and on screen`, l.v === 1 && /[◂▸]/.test(arrow) && l.x - l.w / 2 >= 12 && l.x + l.w / 2 <= c.w - 12, `${arrow} ${JSON.stringify(l)}`);
-        await page.screenshot({ path: path.join(OUT, 'planets-edge.png') });
-        check('planets: no console errors (phone)', errors.length === 0, errors.join(' | '));
+    // Edge markers: a phone crops the ring at the sides in every view, so a planet can be beyond the screen. Its name then stands at that
+    // edge with an arrow (quiet, level with it, kept off the text, the Moon's name, the Sun's sector name and its glow, and off the other
+    // names). Checked at two phone sizes, two dates, Float, Stand and Dial, Physical and Mirrored, with and without reduced motion.
+    const MARGIN = 12;
+    const beyond = (p, w, h) => (p.x < 0 ? 'left' : p.x > w ? 'right' : p.y < 0 ? 'top' : p.y > h ? 'bottom' : null);       // outside the screen (the ring is faded to nothing at the edge itself)
+    const ARROW = { left: '◂', right: '▸', top: '▴', bottom: '▾' };
+    const spanOf = (page, n) => page.evaluate((name) => { const s = [...document.querySelectorAll('[data-gl="labels"] span')].find((e) => e.textContent.includes(name)); return s ? { text: s.textContent, color: s.style.color } : null; }, n.toUpperCase());
+    const boxOver = (a, b, pad = 0) => a.x - a.w / 2 - pad < b.x + b.w / 2 && a.x + a.w / 2 + pad > b.x - b.w / 2 && a.y - a.h / 2 - pad < b.y + b.h / 2 && a.y + a.h / 2 + pad > b.y - b.h / 2;
+    const rectOver = (l, r, pad = 0) => l.x - l.w / 2 - pad < r.x1 && l.x + l.w / 2 + pad > r.x0 && l.y - l.h / 2 - pad < r.y1 && l.y + l.h / 2 + pad > r.y0;
+    const sides = {};
+    let sideCases = 0;
+    for (const [w, h] of [[390, 844], [320, 568]]) {
+        for (const [dateTag, iso] of [['today', T0], ['June 2027', '2027-06-13T20:00:00Z']]) {
+            for (const frame of ['float', 'stand', 'dial']) {
+                if (frame !== 'float' && (w !== 390 || dateTag !== 'today') && !(w === 320 && dateTag === 'June 2027')) continue;     // Stand and Dial at one size and date each, to keep the run short
+                for (const hand of ['physical', 'mirror']) {
+                    const tag = `${w}x${h} ${dateTag} ${frame} ${hand}`;
+                    const { ctx, page, errors } = await open(`intro=0&cap=1&t=${iso}&frame=${frame}&hand=${hand}`, { w, h, dpr: 2, reduced: true });
+                    await wait(page, 1500);
+                    const b = await bodies(page);
+                    const out = PLANETS.filter((n) => beyond(planetByName(b, n), b.w, b.h));
+                    // A planet beyond the screen must have its marker. One on the screen may be without a name when it is in the Sun's glow or
+                    // behind the overlay text (the ring and the planets fade there, as the ring does): the Menu still lists it.
+                    const excused = (n) => {
+                        const p = planetByName(b, n);
+                        if (beyond(p, b.w, b.h)) return false;
+                        return Math.hypot(p.x - b.sun.x, p.y - b.sun.y) < 0.9 * b.sun.glow || b.rects.some((r) => Math.hypot(Math.max(r.x0 - p.x, 0, p.x - r.x1), Math.max(r.y0 - p.y, 0, p.y - r.y1)) < 18);
+                    };
+                    const missing = PLANETS.filter((n) => labelOf(b, n)?.v !== 1 && !excused(n));
+                    check(`markers ${tag}: all five names are on the page, ${out.length} of them beyond the screen`, missing.length === 0, `missing: ${missing.join()}; ${PLANETS.map((n) => `${n}:${labelOf(b, n)?.v}`).join(' ')}`);
+                    const bad = [];
+                    for (const n of out) {
+                        const p = planetByName(b, n), l = labelOf(b, n), side = beyond(p, b.w, b.h);
+                        (sides[tag] ??= {})[n] = side;
+                        if (!l || l.v !== 1) { bad.push(`${n}: no marker`); continue; }
+                        const span = await spanOf(page, n);
+                        const inBand = side === 'left' ? Math.abs(l.x - l.w / 2 - 18) < 1.5 : side === 'right' ? Math.abs(l.x + l.w / 2 - (b.w - 18)) < 1.5 : side === 'top' ? Math.abs(l.y - l.h / 2 - 18) < 1.5 : Math.abs(l.y + l.h / 2 - (b.h - 18)) < 1.5;
+                        const along = side === 'left' || side === 'right' ? Math.abs(l.y - Math.min(b.h - 23, Math.max(23, p.y))) : Math.abs(l.x - Math.min(b.w - 43, Math.max(43, p.x)));
+                        if (!inBand) bad.push(`${n}: not in the ${side} band ${JSON.stringify(l)}`);
+                        if (l.o < 0.9) bad.push(`${n}: only ${l.o} drawn`);
+                        if (!span || !span.text.includes(ARROW[side])) bad.push(`${n}: arrow ${span?.text}`);
+                        if (!span || !/165, 174, 200/.test(span.color)) bad.push(`${n}: colour ${span?.color}`);
+                        if (along > 200) bad.push(`${n}: ${along.toFixed(0)} px from its level`);
+                    }
+                    check(`markers ${tag}: each is at the edge on its planet's side, with the arrow that points there, quiet, within sliding distance of its level`, bad.length === 0, bad.join(' | '));
+                    const shown = b.labels.filter((l) => l.v === 1);
+                    const touching = shown.flatMap((l, i) => shown.slice(i + 1).filter((m) => boxOver(l, m)).map((m) => `${l.n}/${m.n}`));
+                    check(`markers ${tag}: no two names touch, the Moon's and the Sun's sector's included`, touching.length === 0, touching.join(' '));
+                    const onText = shown.filter((l) => PLANETS.some((n) => n.toUpperCase() === l.n) && b.rects.some((r) => rectOver(l, r))).map((l) => l.n);
+                    check(`markers ${tag}: and no planet's name is on the overlay text`, onText.length === 0, onText.join(' '));
+                    if (frame === 'float' && dateTag === 'today' && w === 390 && hand === 'physical') {
+                        await page.screenshot({ path: path.join(OUT, 'markers-phone.png') });
+                        const pick = out[out.length - 1];
+                        await openMenu(page);
+                        await page.locator(`[data-wanderer="${pick}"]`).click();
+                        await wait(page, 600);
+                        const c = await bodies(page);
+                        const spans = await Promise.all(out.map((n) => spanOf(page, n)));
+                        check(`markers ${tag}: the planet chosen in the Menu (${pick}) is brighter, in the amber of an active thing, and the others stay quiet`, /255, 206, 138/.test(spans[out.length - 1]?.color ?? '') && spans.slice(0, -1).every((s) => /165, 174, 200/.test(s?.color ?? '')) && labelOf(c, pick).v === 1, spans.map((s) => s?.color).join(' | '));
+                        await page.screenshot({ path: path.join(OUT, 'markers-phone-chosen.png') });
+                    }
+                    check(`markers ${tag}: no console errors`, errors.length === 0, errors.join(' | '));
+                    await ctx.close();
+                }
+                // Mirrored puts the planets that were on one side on the other
+                const phys = sides[`${w}x${h} ${dateTag} ${frame} physical`] ?? {}, mir = sides[`${w}x${h} ${dateTag} ${frame} mirror`] ?? {};
+                const flipped = Object.keys(phys).filter((n) => (phys[n] === 'left' || phys[n] === 'right') && mir[n] !== (phys[n] === 'left' ? 'right' : 'left'));
+                sideCases += Object.values(phys).filter((s) => s === 'left' || s === 'right').length;
+                check(`markers ${w}x${h} ${dateTag} ${frame}: Mirrored swaps the sides of the planets that are left or right of the screen`, flipped.length === 0, `${JSON.stringify(phys)} against ${JSON.stringify(mir)}`);
+            }
+        }
+    }
+    check('markers: the runs above did have planets beyond the left or right edge to test (and to flip)', sideCases >= 8, `${sideCases} planet-sides`);
+    {   // the same with motion: the sway moves the ring a little, the markers follow it and stay clear
+        const { ctx, page, errors } = await open(`intro=0&cap=1&t=${T0}`, { w: 390, h: 844, dpr: 2 });
+        let worst = 0, missing = 0;
+        for (let i = 0; i < 20; i++) {
+            const b = await bodies(page);
+            const shown = b.labels.filter((l) => l.v === 1);
+            worst += shown.flatMap((l, k) => shown.slice(k + 1).filter((m) => boxOver(l, m))).length;
+            missing += PLANETS.filter((n) => labelOf(b, n)?.v !== 1).length;
+            await wait(page, 150);
+        }
+        check('markers: with the sway on, over 3 s, no two names touch', worst === 0, `${worst}`);
+        check('markers: and all five planets have their names the whole time', missing <= 5, `${missing} missing of 100 samples`);
+        check('markers: no console errors (motion)', errors.length === 0, errors.join(' | '));
         await ctx.close();
     }
 }

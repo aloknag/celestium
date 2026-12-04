@@ -1,6 +1,6 @@
 // Stills for Wave B (the planets): the default view on an ordinary night and on a spread-out one, a close conjunction (a crop,
 // then the same with the dimmer planet chosen from the Menu), a retrograde-loop strip at the YEAR rate, the Menu's Wanderers
-// at phone and desktop sizes, a Mirrored view, and a phone with a chosen planet beyond the cropped ring.
+// at phone and desktop sizes, a Mirrored view, and phones with the edge markers of the planets beyond the cropped ring.
 //   node scripts/capture/wave-b.mjs [--base http://localhost:5199] [--out ../docs/capture/wave-b] [--only default,conjunction,strip,menu,mirrored,phone]
 // Output (gitignored): default-*.png, conjunction-*.png, strip-*.png, menu-*.png, mirrored-*.png, phone-*.png.
 import { chromium } from 'playwright-core';
@@ -140,15 +140,20 @@ if (want('mirrored')) {
     await ctx.close();
 }
 
-// ---- a phone: Saturn is beyond the cropped ring; choosing it stands its name at the edge, pointing the way --------------------------
+// ---- a phone: the ring is cropped at the sides, so planets beyond the edge have their names stand there with an arrow ------------------
 if (want('phone')) {
-    const { ctx, page, errors } = await open(`t=${TODAY}`, 390, 844, 2, true);
-    await page.locator('[data-sky="menu-button"]').click();
-    await page.locator('[data-wanderer="Saturn"]').click();
-    await page.waitForTimeout(800);
-    await page.screenshot({ path: path.join(OUT, 'phone-saturn-chosen-390x844.png') });
-    console.log('phone', errors.length ? `(console errors: ${errors.join(' | ')})` : '');
-    await ctx.close();
+    for (const [tag, t, w, h] of [['today', TODAY, 390, 844], ['today', TODAY, 320, 568], ['spread', SPREAD, 390, 844]]) {
+        const { ctx, page, errors } = await open(`t=${t}`, w, h, 2, true);
+        await page.screenshot({ path: path.join(OUT, `phone-markers-${tag}-${w}x${h}.png`) });
+        if (tag === 'today' && w === 390) {                      // the planet chosen in the Menu is the one marker in amber
+            await page.locator('[data-sky="menu-button"]').click();
+            await page.locator('[data-wanderer="Saturn"]').click();
+            await page.waitForTimeout(800);
+            await page.screenshot({ path: path.join(OUT, 'phone-markers-saturn-chosen-390x844.png') });
+        }
+        console.log(`phone ${tag} ${w}x${h}`, errors.length ? `(console errors: ${errors.join(' | ')})` : '');
+        await ctx.close();
+    }
 }
 
 await browser.close();
