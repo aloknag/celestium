@@ -20,6 +20,7 @@ uniform float uSunLon;
 uniform vec2 uSector;         // the Sun's sector, [start, end) in degrees, end may exceed 360
 uniform float uReveal;        // 0..1: ring drawn outward from the Sun
 uniform float uGain;
+uniform float uSkyTick;       // 0: ticks radial in the plane; more: on the sky (the viewer at the centre) they stand across the line, this much as long
 out float vDist;
 out vec4 vColor;
 
@@ -28,12 +29,20 @@ vec2 screenOf(vec3 p) {
     return (c.xy / c.w * 0.5 + 0.5) * uRes;
 }
 
+// a point of the unit ring's geometry: for a tick seen from the centre, its radial offset becomes height off the ecliptic
+vec3 placed(vec3 p, float kind) {
+    if (uSkyTick <= 0.0 || kind < 0.5 || kind > 3.5) return p;
+    float r = length(p.xy);
+    return vec3(p.xy / r, (r - 1.0) * uSkyTick);
+}
+
 void main() {
     float lon = aLonKind.x;
     float kind = aLonKind.y;
     float sc = kind > 3.5 ? uMoonScale : uScale;
-    vec4 ca = uVP * vec4(aA * sc, 1.0);
-    vec4 cb = uVP * vec4(aB * sc, 1.0);
+    vec4 ca = uVP * vec4(placed(aA, kind) * sc, 1.0);
+    vec4 cb = uVP * vec4(placed(aB, kind) * sc, 1.0);
+    if (min(ca.w, cb.w) <= 0.05) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vDist = 0.0; vColor = vec4(0.0); return; }   // behind the viewer
     vec2 sa = (ca.xy / ca.w * 0.5 + 0.5) * uRes;
     vec2 sb = (cb.xy / cb.w * 0.5 + 0.5) * uRes;
     vec2 d = sb - sa;

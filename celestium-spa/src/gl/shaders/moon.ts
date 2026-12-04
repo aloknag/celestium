@@ -6,6 +6,7 @@ import { EQ, HEAD } from './common';
 export const MOON_FS = `${HEAD}
 ${EQ}
 in vec3 vWorld;
+in vec2 vUv;
 out vec4 outColor;
 
 uniform mat4 uVP;
@@ -18,6 +19,8 @@ uniform float uPix;
 uniform float uEarthshine;    // 0..1
 uniform sampler2D uMoon;
 uniform vec2 uFx;             // x moon, y texture fade-in
+uniform vec3 uRight;          // camera right, for the disc
+uniform float uDisc;          // 0: a sphere seen in perspective; more (the quad's half over the radius): My Sky's disc facing the observer, round anywhere on a wide screen
 
 const vec3 SUN_COL = vec3(1.0, 0.965, 0.90) * 1.7;
 
@@ -30,6 +33,14 @@ void main() {
     bool hit = h < 1.0;
     float t = -b - sqrt(max(b * b - (oc2 - 1.0), 0.0));
     vec3 n = normalize(ro + rd * (hit ? t : -b));
+    if (uDisc > 0.0) {
+        vec2 q = vUv * uDisc;
+        h = length(q);
+        vec3 v = normalize(uEye - uCenter);
+        vec3 side = normalize(uRight - v * dot(uRight, v));
+        n = normalize(side * q.x + cross(v, side) * q.y + v * sqrt(max(1.0 - h * h, 0.0)));
+        rd = -v;
+    }
     vec3 nM = n * uMoonRot;
 
     float tex = mix(0.30, sampleEq(uMoon, nM).r, uFx.y);

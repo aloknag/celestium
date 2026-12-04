@@ -1,11 +1,12 @@
 // The keyboard of the GPU landing: Right and Left turn time, N eases back to now, Space pauses, M opens and closes
-// the Menu. Window-level, so it works whatever has focus, but it leaves alone what belongs to the focused control
+// the Menu, and in My Sky Shift with the arrows looks around. Window-level, so it works whatever has focus, but it leaves alone what belongs to the focused control
 // (typing, Space on a button, the arrows inside the Menu's own radio buttons).
 
 export interface KeysHost {
     now(): void;
     togglePause(): void;
     interact(): void;            // any key at all: skips the ignition and stops the auto tour
+    look(key: 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown'): boolean;   // Shift + an arrow; false where there is nothing to turn
 }
 
 export interface Keys {
@@ -27,6 +28,11 @@ export function attachKeys(host: KeysHost): Keys {
         const t = e.target instanceof Element ? e.target : null;
         if (t?.closest(TYPING)) return;
         const inMenu = t?.closest('#sky-menu') != null;
+        if (e.shiftKey && !inMenu && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') && host.look(e.key)) {
+            release();                                  // an arrow already held stops turning time
+            e.preventDefault();
+            return;
+        }
         switch (e.key) {
             case 'ArrowRight': case 'ArrowLeft':
                 if (inMenu) return;

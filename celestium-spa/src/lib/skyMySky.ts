@@ -81,7 +81,7 @@ export const scrubSign = (latDeg: number): 1 | -1 => (latDeg >= 0 ? 1 : -1);
 // air, dusk the glow of twilight, stars and milkyWay how much of each still shows.
 export function daylight(sunAltDeg: number): Daylight {
     return {
-        day: smooth(-18, 8, sunAltDeg),
+        day: smooth(-14, 10, sunAltDeg) ** 2,
         dusk: smooth(-18, -4, sunAltDeg) * (1 - smooth(0, 12, sunAltDeg)),
         stars: 1 - smooth(-12, 0, sunAltDeg),
         milkyWay: 1 - smooth(-18, -10, sunAltDeg),
@@ -93,7 +93,7 @@ export const lookName = (l: Look): string => (l.alt >= 70 ? 'up' : POINTS[Math.r
 
 const PLACES: Record<Place, string> = { default: 'Paris', pin: 'your pin', mine: 'your location' };
 export const skyNote = (look: Look, place: Place, sunAltDeg: number): string =>
-    `Looking ${lookName(look)} from ${PLACES[place]}${sunAltDeg > 0 ? ' · daylight hides the stars' : ''}`;
+    `Looking ${lookName(look)} from ${PLACES[place]}${sunAltDeg > 0 ? '\nDaylight hides the stars' : ''}`;
 
 // How long until something under the horizon comes up, from where it is now (the sky's turn alone: a planet moves too
 // little in a day to matter). null when it never does at this latitude.

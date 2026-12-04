@@ -10,6 +10,7 @@ const FRAMES: ReadonlyArray<{ frame: FrameMode; text: string; title: string }> =
     { frame: 'float', text: 'FLOAT', title: 'Float: the stars hold still and the Earth turns beneath them' },
     { frame: 'stand', text: 'STAND', title: 'Stand: ride the Earth and watch the sky turn around you' },
     { frame: 'dial', text: 'DIAL', title: 'Dial: look straight down, a clock face' },
+    { frame: 'mysky', text: 'MY SKY', title: 'My Sky: stand at your pin and look up' },
 ];
 
 const FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-night-sun';
@@ -24,6 +25,7 @@ export function SkyFrames({ frame, onFrame }: SkyFramesProps): ReactElement | nu
             data-sky="frames"
             role="group"
             aria-label="Point of view"
+            style={{ whiteSpace: 'nowrap' }}       // four chips on a phone: "MY SKY" must not break (inline, so the default stylesheet is untouched)
             className="pointer-events-auto absolute bottom-[102px] left-1/2 flex -translate-x-1/2 gap-2 md:bottom-[26px] md:left-7 md:translate-x-0 [@media(max-height:479.98px)]:bottom-2"
         >
             {FRAMES.map(f => {

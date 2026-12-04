@@ -1,13 +1,15 @@
 // Pointer gestures on the GL canvas, one finger or the mouse: press on the Earth (or the disc inside the Moon
 // ring) and drag sideways to turn time, press anywhere else and drag up or down to tilt the camera, tap twice
-// to put the view back. Pure DOM plumbing: what a gesture means is decided by the host (the renderer).
+// to put the view back. In My Sky the ground turns time and the sky is dragged to look around. Pure DOM
+// plumbing: what a gesture means is decided by the host (the renderer).
 
 export interface InputHost {
-    pick(x: number, y: number): 'scrub' | 'tilt';       // CSS px relative to the canvas
+    pick(x: number, y: number): 'scrub' | 'tilt' | 'look';       // CSS px relative to the canvas
     grab(): void;
     scrub(dx: number, dtMs: number): void;              // sideways movement since the last event
     release(): void;
     tilt(dy: number): void;                             // vertical movement since the last event
+    look(dx: number, dy: number): void;                 // movement since the last event (My Sky)
     reset(): void;
     interact(): void;                                   // any input at all: skips the intro
 }
@@ -18,7 +20,7 @@ const DOUBLE_TAP_MS = 380;
 const DOUBLE_TAP_PX = 32;
 
 export function attachInput(canvas: HTMLCanvasElement, host: InputHost): () => void {
-    let active: { id: number; kind: 'scrub' | 'tilt'; x: number; y: number; t: number; x0: number; y0: number; t0: number } | null = null;
+    let active: { id: number; kind: 'scrub' | 'tilt' | 'look'; x: number; y: number; t: number; x0: number; y0: number; t0: number } | null = null;
     let lastTap: { x: number; y: number; t: number } | null = null;
     canvas.style.touchAction = 'none';        // the page never scrolls or zooms under a finger on the sky
 
@@ -41,13 +43,14 @@ export function attachInput(canvas: HTMLCanvasElement, host: InputHost): () => v
     const move = (e: PointerEvent) => {
         const p = local(e);
         if (!active) {
-            if (e.pointerType === 'mouse') canvas.style.cursor = host.pick(p.x, p.y) === 'scrub' ? 'grab' : 'ns-resize';
+            if (e.pointerType === 'mouse') { const k = host.pick(p.x, p.y); canvas.style.cursor = k === 'scrub' ? 'grab' : k === 'look' ? 'move' : 'ns-resize'; }
             return;
         }
         if (e.pointerId !== active.id) return;
         const dx = p.x - active.x, dy = p.y - active.y, dt = e.timeStamp - active.t;
         active.x = p.x; active.y = p.y; active.t = e.timeStamp;
         if (active.kind === 'scrub') host.scrub(dx, dt);
+        else if (active.kind === 'look') host.look(dx, dy);
         else host.tilt(dy);
     };
 

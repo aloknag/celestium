@@ -2,7 +2,8 @@
 // maths is done by the caller (pure functions in src/lib); this file only turns numbers into pixels.
 //
 // Pass order: sky (Milky Way) -> stars -> Earth -> Moon -> hairlines -> Sun, all into one HDR target at
-// the render scale; then an optional quarter-resolution bloom and ONE composite pass to the canvas.
+// the render scale; then an optional quarter-resolution bloom and ONE composite pass to the canvas. My Sky
+// (s.horizon) leaves the Earth and the Moon ring out and draws the air and the ground over what it has drawn.
 import { project } from '../lib/mat4';
 import { EDGE_SLACK_PX, maskAlpha } from '../lib/skyMask';
 import type { Rect } from '../lib/skyOverlayModel';
@@ -19,6 +20,7 @@ import { GpuTimer } from './core/timer';
 import type { Prog } from './core/program';
 import { solidTexture } from './core/textures';
 import type { MapName } from './assets';
+import { ATMOSPHERE_FS } from './shaders/atmosphere';
 import { BILLBOARD_VS } from './shaders/common';
 import { EARTH_FS } from './shaders/earth';
 import { LINES_FS, LINES_VS } from './shaders/lines';
@@ -54,6 +56,10 @@ export interface SceneState {
     grid: boolean;
     rects: Rect[];                                            // overlay text and controls: the ring hairline fades near them
     ppu: number;                                              // Earth radius in CSS px, for screen-space sizes
+    sunHalf: number;                                          // the Sun glyph's half size, scene units
+    // My Sky: the viewer stands at the origin and looks out. null in the Earth views.
+    horizon: { zenith: Vec3; day: number; dusk: number; tick: number; moonHalf: number } | null;
+    dim: number; zoom: Vec3;                                  // the move between the two: how bright, and the point pushed towards (uv x, y) and how far
 }
 
 // Where the galactic centre sits in the ESO panorama (u). Longitude increases to the left.
@@ -87,6 +93,7 @@ export class Scene {
     private readonly planetTint = new Float32Array(20);
     private readonly planetShape = new Float32Array(20);
     private planetShown: PlanetDraw[] | null = null;          // whose values the planets' uniforms hold
+    private atmosphere: Prog | null = null;                    // made the first time My Sky is drawn
     private target: Target | null = null;
     private bloomA: Target | null = null;
     private bloomB: Target | null = null;
@@ -200,9 +207,11 @@ export class Scene {
         }
         if (!stale) return;
         const m = this.mask;
+        const d = this.ringData, z = s.horizon?.zenith;
         for (let i = 0; i < this.ringCount; i++) {
-            const p = this.segmentAt(i, s);
-            m[i] = maskAlpha(p.x, p.y, s.cssW, s.cssH, s.rects, EDGE_SLACK_PX);
+            const p = this.segmentAt(i, s), o = i * RING_FLOATS;
+            const gone = z !== undefined && (p.w <= 0 || d[o] * z[0] + d[o + 1] * z[1] + d[o + 2] * z[2] < 0);   // My Sky: behind the viewer or under the horizon
+            m[i] = gone ? 0 : maskAlpha(p.x, p.y, s.cssW, s.cssH, s.rects, EDGE_SLACK_PX);
         }
         const gl = this.gl;
         gl.bindBuffer(gl.ARRAY_BUFFER, this.maskBuf);
@@ -212,7 +221,7 @@ export class Scene {
     }
 
     // Where the middle of ring segment i is on the screen (CSS px).
-    private segmentAt(i: number, s: SceneState): { x: number; y: number } {
+    private segmentAt(i: number, s: SceneState): { x: number; y: number; w: number } {
         const d = this.ringData, o = i * RING_FLOATS;
         const sc = d[o + 11] > 3.5 ? s.moonRingRadius : s.ringRadius;
         return project(s.vp, [((d[o] + d[o + 3]) / 2) * sc, ((d[o + 1] + d[o + 4]) / 2) * sc, ((d[o + 2] + d[o + 5]) / 2) * sc], s.cssW, s.cssH);
@@ -361,7 +370,8 @@ export class Scene {
             const p = this.p.moon;
             const d = moonDist;
             gl.useProgram(p.p);
-            this.billboard(p, s, s.moonPos, quad(s.moonRadius, d) * 1.1);
+            this.billboard(p, s, s.moonPos, s.horizon ? s.horizon.moonHalf : quad(s.moonRadius, d) * 1.1);
+            gl.uniform1f(p.loc('uDisc'), s.horizon ? s.horizon.moonHalf / s.moonRadius : 0);
             gl.uniform3fv(p.loc('uEye'), s.eye);
             gl.uniform3fv(p.loc('uSun'), s.sunDir);
             gl.uniformMatrix3fv(p.loc('uMoonRot'), false, s.moonRot);
@@ -373,7 +383,8 @@ export class Scene {
             gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         };
 
-        if (moonDist > s.dist) { drawMoon(); drawEarth(); } else { drawEarth(); drawMoon(); }
+        if (s.horizon) drawMoon();
+        else if (moonDist > s.dist) { drawMoon(); drawEarth(); } else { drawEarth(); drawMoon(); }
 
         // hairlines and the Sun: additive, depth tested, no depth write
         gl.depthMask(false);
@@ -391,14 +402,15 @@ export class Scene {
             gl.uniform2fv(p.loc('uSector'), s.sunSector);
             gl.uniform1f(p.loc('uReveal'), s.fx.ring);
             gl.uniform1f(p.loc('uGain'), 1);
+            gl.uniform1f(p.loc('uSkyTick'), s.horizon?.tick ?? 0);
             gl.bindVertexArray(this.ringVao);
-            gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.ringCount);
+            gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, s.horizon ? this.ringCount - 180 : this.ringCount);   // no Moon ring round the viewer
             gl.bindVertexArray(this.empty);
         }
         {
             const p = this.p.sun;
             gl.useProgram(p.p);
-            this.billboard(p, s, s.sunPos, 1.0);
+            this.billboard(p, s, s.sunPos, s.sunHalf);
             gl.uniform1f(p.loc('uIntensity'), s.fx.sun);
             gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         }
@@ -409,7 +421,8 @@ export class Scene {
             this.planetShown = s.planets;
             for (let i = 0; fill && i < n; i++) {
                 const q = s.planets[i];
-                const d = Math.hypot(s.eye[0] - q.pos[0], s.eye[1] - q.pos[1], s.eye[2] - q.pos[2]);
+                const d = s.horizon ? Math.max(0.1, q.pos[0] * s.fwd[0] + q.pos[1] * s.fwd[1] + q.pos[2] * s.fwd[2])   // My Sky: the same size across a wide view
+                    : Math.hypot(s.eye[0] - q.pos[0], s.eye[1] - q.pos[1], s.eye[2] - q.pos[2]);
                 const halfCss = Math.max(q.coreCss * PLANET_HALO_REACH, PLANET_RING_PX + 8);
                 const o = i * 4;
                 this.planetPos.set(q.pos, o);
@@ -433,6 +446,7 @@ export class Scene {
             gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
         }
         gl.disable(gl.DEPTH_TEST);
+        if (s.horizon) this.drawAtmosphere(s, s.horizon, t);
         gl.disable(gl.BLEND);
         gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
 
@@ -473,12 +487,32 @@ export class Scene {
         gl.uniform2f(c.loc('uCenter'), s.cx * dpr, this.canvasH - s.cy * dpr);
         gl.uniform1f(c.loc('uRadius'), s.rz * dpr);
         gl.uniform1f(c.loc('uExposure'), EXPOSURE);
+        gl.uniform1f(c.loc('uDim'), s.dim);
+        gl.uniform3fv(c.loc('uZoom'), s.zoom);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         this.gpu.end();
     }
 
+    private drawAtmosphere(s: SceneState, h: NonNullable<SceneState['horizon']>, t: Target): void {
+        const gl = this.gl;
+        const p = (this.atmosphere ??= createProgram(gl, 'atmosphere', FULLSCREEN_VS, ATMOSPHERE_FS));
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        gl.useProgram(p.p);
+        gl.uniform2f(p.loc('uRes'), t.w, t.h);
+        gl.uniform2fv(p.loc('uTan'), s.tan);
+        gl.uniform3fv(p.loc('uRight'), s.right);
+        gl.uniform3fv(p.loc('uUp'), s.up);
+        gl.uniform3fv(p.loc('uFwd'), s.fwd);
+        gl.uniform3fv(p.loc('uZenith'), h.zenith);
+        gl.uniform3fv(p.loc('uSun'), s.sunDir);
+        gl.uniform2f(p.loc('uLight'), h.day, h.dusk);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+
     dispose(): void {
         const gl = this.gl;
+        if (this.atmosphere) gl.deleteProgram(this.atmosphere.p);
         for (const k of Object.keys(this.p) as Slot[]) gl.deleteProgram(this.p[k].p);
         for (const k of Object.keys(this.tex) as MapName[]) gl.deleteTexture(this.tex[k]);
         if (this.target) freeTarget(gl, this.target);

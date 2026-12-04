@@ -9,9 +9,10 @@ import { DEFAULT_PITCH_DEG, framingAt, framingSmooth, PITCH_DIAL_DEG, PITCH_MIN_
 import type { Framing } from '../lib/skyFraming';
 import { chooseFloatYaw } from '../lib/skyHeading';
 import type { Heading } from '../lib/skyHeading';
-import { distanceToRects, glareDim, overlayRects } from '../lib/skyOverlayModel';
+import { distanceToRects, glareDim, mySkyNoteRect, overlayRects } from '../lib/skyOverlayModel';
 import type { Rect } from '../lib/skyOverlayModel';
 import { earthOrientation, eqjToScene, galacticToScene, geoToEarthFixed, moonState, MOON_EARTH_RATIO, sunDirection } from '../lib/skyGl';
+import type { EarthOrientation } from '../lib/skyGl';
 import { memoByTime } from '../lib/skyMemo';
 import { INTRO_MS, introClock, introParts, labelProgress, markIgnited, readIgnited, shouldPlayIntro } from '../lib/skyIntro';
 import type { IntroParts } from '../lib/skyIntro';
@@ -22,6 +23,9 @@ import { dragBy, grab, initialScrub, isScrubbed, pxToMs, release, SCRUB, stepScr
 import type { ScrubState } from '../lib/skyScrub';
 import { moonGlyph } from '../lib/skyMoonGlyph';
 import { HIGHLIGHT_MS, highlightLevel } from '../lib/skyPlanetLook';
+import { altAz, horizonDir } from '../lib/skyHorizon';
+import { defaultLook, dragLook, easeLook, keyLook, onGround, riseInMs, riseText, scrubSign, skyFov, skyNote, toScreen } from '../lib/skyMySky';
+import type { Look, LookKey, Place } from '../lib/skyMySky';
 import { planetMemo, wanderersAt } from '../lib/skyPlanets';
 import type { PlanetName, Wanderer } from '../lib/skyPlanets';
 import { initialSpin, stepSpin } from '../lib/skySpin';
@@ -34,7 +38,7 @@ import { pickTier, TIERS } from '../lib/skyQuality';
 import type { DeviceInfo, TierSpec } from '../lib/skyQuality';
 import { sectorLabels } from '../lib/skyRing';
 import type { GlFrame, SkyRenderer } from '../lib/skyRenderer';
-import { mat3Apply, mat3Transpose } from '../lib/vec';
+import { mat3Apply, mat3Transpose, normalize } from '../lib/vec';
 import type { Vec3 } from '../lib/vec';
 import { fetchBitmap, fetchManifest, fetchStars, MAP_NAMES } from './assets';
 import type { MapName } from './assets';
@@ -45,6 +49,8 @@ import { attachInput } from './input';
 import { attachKeys } from './keys';
 import type { Keys } from './keys';
 import { Labels } from './labels';
+import { MySkyLayer, SKY_RADIUS, SKY_TICK } from './mysky';
+import type { MySkyFrame } from './mysky';
 import { PerfMonitor } from './perf';
 import { PlanetLayer } from './planets';
 import { Scene } from './scene';
@@ -76,6 +82,7 @@ export interface GlHandle extends SkyRenderer {
     readonly subscribe: (listener: () => void) => () => void;
     wanderers(): Wanderer[];                 // the five planets at the instant on screen (a scrub or a pause included): the Menu's Wanderers
     highlight(name: PlanetName): void;       // a Menu row was chosen: ring that planet and hold its name for a few seconds
+    locate(): void;                          // the Menu's "Use my location": asked only now, kept only in memory
 }
 
 const READY_TIMEOUT_MS = 6000;
@@ -85,6 +92,11 @@ const TILT_DEG_PER_PX = 0.25;
 const ALL_ON: IntroParts = { sun: 1, ring: 1, moon: 1, stars: 1, milkyWay: 1, earth: 1, lights: 1, atmosphere: 1, title: 0 };
 const TOUCH_EVENTS = ['pointerdown', 'pointermove', 'wheel', 'touchstart', 'keydown'] as const;
 const SUN_GLOW = 0.5;                            // Earth radii: where the Sun's glow has faded out
+const SKY_MOVE_MS = 1000;                        // into or out of My Sky: dips to dark half way
+const GROUND_PX = 0.35;                          // dragging the ground turns time as if the Earth there were this big (of the short side)
+const SKY_ARIA = 'The sky from where you stand: the horizon with its compass points, the ecliptic and its constellations, the Sun, the Moon and the planets. Drag the sky to look around, drag the ground to turn time. Left and Right arrows turn time, Shift with the arrows looks around, N returns to now, Space pauses, M opens the menu.';
+const EARTH_ARIA = 'Live model of the sky: the Earth at the centre, the Sun and Moon on the ecliptic ring, the constellations around it. Left and Right arrows turn time, N returns to now, Space pauses, M opens the menu.';
+const ease = (t: number) => { const x = Math.min(1, Math.max(0, t)); return x * x * (3 - 2 * x); };
 const SECTORS = constellationSectors();
 const norm360 = (x: number) => ((x % 360) + 360) % 360;
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
@@ -129,7 +141,16 @@ class Renderer implements GlHandle {
     // The ephemeris, asked again only when the time has moved a quarter of a second (lib/skyMemo.ts): a good share of a phone's frame otherwise.
     private readonly astro = { earth: memoByTime(earthOrientation), sun: memoByTime(sunDirection), moon: memoByTime(moonState), skyRot: memoByTime(eqjToScene), gal: memoByTime(galacticToScene), planets: planetMemo() };
     private hl: { name: PlanetName; t0: number } | null = null;     // the planet the Menu asked to show, and when
-    private wan: { key: number; rows: Wanderer[] } = { key: NaN, rows: [] };
+    private wan: { key: string; rows: Wanderer[] } = { key: '', rows: [] };
+    private observer: { lat: number; lon: number; place: Place };     // the pin: the URL's, or Paris, or the location asked for
+    private locating: 'idle' | 'asking' | 'denied' = 'idle';
+    private sky = { on: false, mix: 0 };                              // My Sky: wanted, and how far the move there has gone (0..1)
+    private look: Look = { az: 180, alt: 25 };                        // where you look, easing towards lookTo
+    private lookTo: Look = { az: 180, alt: 25 };
+    private looked = false;                                           // the user has turned the view: a resize keeps it
+    private readonly mine = new MySkyLayer();
+    private skyFrame: MySkyFrame | null = null;                       // last frame's, for picking and the published geometry
+    private skyRects: Rect[] = [];
     private readonly layer = new PlanetLayer();                       // the planets on the screen: the discs, their names, the published geometry
     private sunScreen = { x: -1e4, y: -1e4, glow: 0 };                // the Sun's glow on screen (CSS px): the planets' markers keep off it
     private fitKey = '';
@@ -170,26 +191,33 @@ class Renderer implements GlHandle {
         const blend = o.params.frame === 'stand' ? 1 : 0;
         this.cam = { pitch, blend, pitchTarget: pitch, blendTarget: blend };
         this.swing = standSwingStart(standTargetDeg(o.params.standSide, pitch));
+        this.observer = { lat: o.params.lat, lon: o.params.lon, place: o.params.pinned ? 'pin' : 'default' };
+        if (o.params.frame === 'mysky') this.sky = { on: true, mix: 1 };
         this.labels = new Labels(o.host, this.labelDefs);
         const storage = (() => { try { return window.localStorage; } catch { return null; } })();
         this.storage = storage;
         this.settings = resolveSettings(o.params, readSettings(storage));
-        this.ui = { ...this.settings, paused: false };
-        const mode = o.params.intro === 'auto' && (o.params.capture || o.params.fixedMs !== null) ? 'never' : o.params.intro;
+        this.ui = this.uiNow();
+        const mode = this.sky.on || (o.params.intro === 'auto' && (o.params.capture || o.params.fixedMs !== null)) ? 'never' : o.params.intro;
         const play = shouldPlayIntro({ reduced: window.matchMedia('(prefers-reduced-motion: reduce)').matches, seenBefore: readIgnited(storage), mode });
         this.intro = { state: play ? 'wait' : 'done', start: 0, skippedAt: null };
         for (const t of TOUCH_EVENTS) window.addEventListener(t, this.onTouch, { passive: true });
-        this.keys = attachKeys({ now: () => this.now(), togglePause: () => this.togglePause(), interact: () => this.interact() });
+        this.keys = attachKeys({ now: () => this.now(), togglePause: () => this.togglePause(), interact: () => this.interact(), look: key => this.keyTurn(key) });
         this.detachInput = attachInput(o.canvas, {
-            pick: (x, y) => (this.camView ? pickTarget(this.camView.view, x, y, this.cssW, this.cssH, this.camView.moonR) : 'tilt'),
+            pick: (x, y) => this.pick(x, y),
             grab: () => { if (!this.paused) this.scrub = grab(this.scrub); },
             scrub: (dx, dtMs) => {
+                if (this.sky.on) { this.moveTime(scrubSign(this.observer.lat) * pxToMs(dx, GROUND_PX * Math.min(this.cssW, this.cssH)), dtMs); return; }
                 const sign = this.settings.mirror ? -1 : 1;   // the mirrored view turns the surface the other way on screen
                 this.moveTime(sign * pxToMs(dx, this.camView?.ppu ?? 150), dtMs);
             },
+            look: (dx, dy) => {
+                this.look = this.lookTo = dragLook(this.lookTo, dx, dy, skyFov(this.cssW, this.cssH).focalPx);
+                this.looked = true;
+            },
             release: () => { if (!this.paused) this.scrub = release(this.scrub); },
             tilt: (dy) => { this.cam.pitchTarget = clamp(this.cam.pitchTarget + dy * TILT_DEG_PER_PX, PITCH_MIN_DEG, PITCH_DIAL_DEG); },
-            reset: () => this.setFrame('float'),
+            reset: () => { if (this.sky.on) { this.lookTo = defaultLook(this.observer.lat, this.cssW, this.cssH); this.looked = false; } else this.setFrame('float'); },
             interact: () => this.interact(),
         });
         this.perf = new PerfMonitor({ tier: this.tier.tier, renderer: ctx.caps.renderer, dpr: window.devicePixelRatio || 1, canvasDpr: 1 });
@@ -285,7 +313,7 @@ class Renderer implements GlHandle {
         const two = this.o.host.querySelector('canvas[role="img"]:not([data-sky="gl"])');
         if (gpu) {
             c.setAttribute('role', 'img');
-            c.setAttribute('aria-label', 'Live model of the sky: the Earth at the centre, the Sun and Moon on the ecliptic ring, the constellations around it. Left and Right arrows turn time, N returns to now, Space pauses, M opens the menu.');
+            c.setAttribute('aria-label', this.sky.on ? SKY_ARIA : EARTH_ARIA);
             c.removeAttribute('aria-hidden');
             two?.setAttribute('aria-hidden', 'true');
         } else {
@@ -339,11 +367,59 @@ class Renderer implements GlHandle {
         this.syncUi();
     }
 
+    private pick(x: number, y: number): 'scrub' | 'tilt' | 'look' {
+        const f = this.skyFrame;
+        if (this.sky.on) return f && onGround(f.view, x, y, f.horizon.up, this.cssW, this.cssH) ? 'scrub' : 'look';
+        return this.camView ? pickTarget(this.camView.view, x, y, this.cssW, this.cssH, this.camView.moonR) : 'tilt';
+    }
+
+    private keyTurn(key: LookKey): boolean {
+        if (!this.sky.on) return false;
+        this.lookTo = keyLook(this.lookTo, key);
+        this.looked = true;
+        return true;
+    }
+
+    private firstLook(): void {
+        this.look = this.lookTo = defaultLook(this.observer.lat, this.cssW, this.cssH);
+        this.looked = false;
+    }
+
+    private setSky(on: boolean): void {
+        if (on === this.sky.on) return;
+        this.sky.on = on;
+        if (on && this.sky.mix === 0) this.firstLook();
+        if (this.revealed) this.nameCanvases(true);
+        this.syncUi();
+    }
+
+    locate(): void {
+        if (this.locating === 'asking') return;
+        const geo = navigator.geolocation;
+        this.locating = geo ? 'asking' : 'denied';
+        this.syncUi();
+        geo?.getCurrentPosition(pos => {
+            if (this.disposed) return;
+            this.observer = { lat: pos.coords.latitude, lon: pos.coords.longitude, place: 'mine' };
+            this.locating = 'idle';
+            this.lookTo = defaultLook(this.observer.lat, this.cssW, this.cssH);
+            this.looked = false;
+            this.syncUi();
+        }, () => {
+            if (this.disposed) return;
+            this.locating = 'denied';                       // the pin stays where it was
+            this.syncUi();
+        }, { timeout: 15000, maximumAge: 600000 });
+    }
+
     frame(): FrameMode {
+        if (this.sky.on) return 'mysky';
         return this.cam.pitchTarget >= 80 ? 'dial' : this.cam.blendTarget >= 0.5 ? 'stand' : 'float';
     }
 
     setFrame(f: FrameMode): void {
+        this.setSky(f === 'mysky');
+        if (f === 'mysky') return;
         const rest = this.o.params.pitchDeg ?? DEFAULT_PITCH_DEG;
         if (f === 'dial') { this.cam.pitchTarget = PITCH_DIAL_DEG; return; }
         this.cam.blendTarget = f === 'stand' ? 1 : 0;
@@ -352,8 +428,12 @@ class Renderer implements GlHandle {
 
     readonly getUi = (): GlUiState => this.ui;
 
+    private uiNow(): GlUiState {
+        return { ...this.settings, paused: this.paused !== null, mySky: this.sky.on, place: this.observer.place, locating: this.locating };
+    }
+
     private syncUi(): void {
-        this.ui = { ...this.settings, paused: this.paused !== null };
+        this.ui = this.uiNow();
         for (const l of this.listeners) l();
     }
 
@@ -371,19 +451,30 @@ class Renderer implements GlHandle {
 
     // The same array for as long as the instant on screen is in the same second, so the Menu can read it as a store.
     wanderers(): Wanderer[] {
-        const ms = this.lastMs || Date.now(), key = Math.floor(ms / 1000);
-        if (key !== this.wan.key) this.wan = { key, rows: wanderersAt(new Date(ms)) };
+        const ms = this.lastMs || Date.now(), key = `${Math.floor(ms / 1000)}|${this.sky.on ? `${this.observer.lat},${this.observer.lon}` : ''}`;
+        if (key !== this.wan.key) this.wan = { key, rows: wanderersAt(new Date(ms)).map(w => this.withBelow(w)) };
         return this.wan.rows;
+    }
+
+    // My Sky: a planet under the horizon says so, and when it comes up.
+    private withBelow(w: Wanderer): Wanderer {
+        const f = this.sky.on ? this.skyFrame : null;
+        const p = f?.planets.find(q => q.name === w.name);
+        if (!f || !p?.behindEarth) return w;
+        const where = altAz(f.horizon, normalize(p.pos));
+        return { ...w, below: `below the horizon · ${riseText(riseInMs(where, this.observer.lat))}` };
     }
 
     highlight(name: PlanetName): void { this.hl = { name, t0: performance.now() }; }
 
     resize(width: number, height: number, dpr: number): void {
         const w = Math.max(1, width), h = Math.max(1, height);
-        if (w !== this.cssW || h !== this.cssH) { this.heading = null; this.fit = null; this.fitKey = ''; this.rects = overlayRects(w, h); }   // the heading depends on the layout
+        const sized = w !== this.cssW || h !== this.cssH;
+        if (sized) { this.heading = null; this.fit = null; this.fitKey = ''; this.rects = overlayRects(w, h); this.skyRects = [...this.rects, mySkyNoteRect(w, h)]; }   // the heading depends on the layout
         this.cssW = w;
         this.cssH = h;
         this.dpr = dpr;
+        if (sized && !this.looked) this.firstLook();
         this.applySize();
     }
 
@@ -401,11 +492,22 @@ class Renderer implements GlHandle {
         }
     }
 
-    private buildState(frame: GlFrame, ig: { parts: IntroParts; t: number } | null): SceneState {
-        const w = this.cssW, h = this.cssH;
+    // The Earth as drawn: MONTH and YEAR hold its spin still.
+    private orientation(frame: GlFrame): EarthOrientation {
         const natural = this.astro.earth(frame.date);
         this.spin = stepSpin(this.spin ?? initialSpin(natural.gastDeg), natural.gastDeg, frame.frozen, frame.dtMs, frame.reduced);
-        const eo = this.spin.shown === natural.gastDeg ? natural : earthOrientation(frame.date, this.spin.shown);
+        return this.spin.shown === natural.gastDeg ? natural : earthOrientation(frame.date, this.spin.shown);
+    }
+
+    private highlighted(frame: GlFrame): { name: PlanetName; level: number } | null {
+        const age = this.hl ? performance.now() - this.hl.t0 : 0;
+        if (this.hl && age >= HIGHLIGHT_MS) this.hl = null;
+        return this.hl ? { name: this.hl.name, level: highlightLevel(age, frame.reduced) } : null;
+    }
+
+    private buildState(frame: GlFrame, ig: { parts: IntroParts; t: number } | null): SceneState {
+        const w = this.cssW, h = this.cssH;
+        const eo = this.orientation(frame);
         const sunDir = this.astro.sun(frame.date);
         const moon = this.astro.moon(frame.date);
         const parts = ig?.parts ?? ALL_ON;
@@ -430,7 +532,7 @@ class Renderer implements GlHandle {
             frameBlend: this.cam.blend,
             floatYawDeg: this.heading.yawDeg,
             earth: eo.matrix,
-            userLonDeg: this.o.params.lon,
+            userLonDeg: this.observer.lon,
             standOffsetDeg: this.swing.value,
         };
         const pose = cameraPose({ ...poseIn, pitchDeg: pitch });
@@ -461,22 +563,20 @@ class Renderer implements GlHandle {
         this.sunScreen = { x: sun.x, y: sun.y, glow: SUN_GLOW * f.ppu };
 
         // The wanderers: on the ring at their true longitude, projected like the Sun. A highlight from the Menu runs its few seconds here.
-        const hlAge = this.hl ? performance.now() - this.hl.t0 : 0;
-        if (this.hl && hlAge >= HIGHLIGHT_MS) this.hl = null;
         const earthAt = project(view.vp, [0, 0, 0], w, h);
         this.layer.update(this.astro.planets(frame.date), {
             vp: view.vp, eye: view.eye, dist: view.dist, R, w, h, rects: this.rects,
             earth: { x: earthAt.x, y: earthAt.y, r: (h / 2) / (view.dist * Math.tan((view.fovYDeg * Math.PI) / 360)) },
             sun: { x: sun.x, y: sun.y, glow: SUN_GLOW * f.ppu },
             reveal: parts.ring,
-            highlight: this.hl ? { name: this.hl.name, level: highlightLevel(hlAge, frame.reduced) } : null,
+            highlight: this.highlighted(frame),
         });
 
         return {
             ...view,
             cssW: w, cssH: h, cx: f.cx, cy: f.cy, rz: f.rz,
             sunDir, sunPos, earthRot: eo.matrix,
-            youEF: geoToEarthFixed(this.o.params.lat, this.o.params.lon),
+            youEF: geoToEarthFixed(this.observer.lat, this.observer.lon),
             moonPos, moonRot: moon.matrix, moonRadius: MOON_EARTH_RATIO, earthshine: moon.earthshine,
             skyRot: this.astro.skyRot(frame.date), sceneToGal,
             ringRadius: R, moonRingRadius: f.moonRingRadius, sunLon: frame.sky.sunLon, sunSector: sectorAt(frame.sky.sunLon),
@@ -489,7 +589,51 @@ class Renderer implements GlHandle {
             grid: this.o.params.grid,
             rects: this.rects,
             ppu: f.ppu,
+            sunHalf: 1, horizon: null, dim: 1, zoom: [0.5, 0.5, 1],
         };
+    }
+
+    // My Sky: the same sky, from the pin looking out.
+    private buildSky(frame: GlFrame): SceneState {
+        const w = this.cssW, h = this.cssH;
+        const eo = this.orientation(frame);
+        const sunDir = this.astro.sun(frame.date), moon = this.astro.moon(frame.date);
+        this.look = easeLook(this.look, this.lookTo, frame.reduced ? 1 : 1 - Math.exp(-Math.min(frame.dtMs, 100) / 120));
+        const rise = ease(this.sky.mix * 2 - 1);                       // coming in, the view lifts from the horizon
+        const f = this.mine.frame({
+            w, h, rects: this.skyRects, earth: eo.matrix, lat: this.observer.lat, lon: this.observer.lon,
+            look: { az: this.look.az, alt: this.look.alt * rise }, sunDir, moon, planets: this.astro.planets(frame.date),
+            elong: frame.sky.elong, names: this.labelDefs, highlight: this.highlighted(frame),
+        });
+        this.skyFrame = f;
+        this.sunDim = f.sun.dim;
+        return {
+            ...f.view,
+            cssW: w, cssH: h, cx: w / 2, cy: h / 2, rz: 0.6 * Math.max(w, h),
+            sunDir, sunPos: f.sun.pos, earthRot: eo.matrix, youEF: geoToEarthFixed(this.observer.lat, this.observer.lon),
+            moonPos: f.moon.pos, moonRot: moon.matrix, moonRadius: f.moon.radius, earthshine: moon.earthshine,
+            skyRot: this.astro.skyRot(frame.date), sceneToGal: mat3Transpose(this.astro.gal(frame.date)),
+            ringRadius: SKY_RADIUS, moonRingRadius: 0, sunLon: frame.sky.sunLon, sunSector: sectorAt(frame.sky.sunLon),
+            planets: f.draws,
+            timeSec: frame.reduced ? 0 : frame.tSec, cloudSpin: 0, twinkle: !frame.reduced,
+            fx: { sun: f.sun.dim, ring: 1, moon: 1, stars: f.light.stars, milkyWay: 0.95 * f.light.milkyWay, earth: 0, lights: 0, atmosphere: 0 },
+            texFade: { ...this.texFade },
+            faintFade: this.faintFade,
+            grid: false,
+            rects: this.skyRects,
+            ppu: f.sun.glow / SUN_GLOW,
+            sunHalf: f.sun.half, horizon: { zenith: f.horizon.up, day: f.light.day, dusk: f.light.dusk, tick: SKY_TICK, moonHalf: f.moon.half },
+            dim: 1, zoom: [0.5, 0.5, 1],
+        };
+    }
+
+    // Towards the pin on the Earth side of the move: the pin where it faces the camera, else the Earth's middle.
+    private zoomAt(s: SceneState): Vec3 {
+        const pin = mat3Apply(s.earthRot, s.youEF);
+        const seen = pin[0] * s.eye[0] + pin[1] * s.eye[1] + pin[2] * s.eye[2] > 1;
+        const p = project(s.vp, seen ? pin : [0, 0, 0], this.cssW, this.cssH);
+        const e = Math.min(1, this.sky.mix * 2);
+        return [p.x / this.cssW, 1 - p.y / this.cssH, 1 + 0.9 * e * e];
     }
 
     // The ignition: where the first-visit intro is, as progress of each part. null when it is not playing.
@@ -522,6 +666,7 @@ class Renderer implements GlHandle {
         const now = performance.now();
         if (now - this.bodiesAt < (this.o.params.capture ? 100 : 400)) return;   // captures read it fast; a normal session barely at all
         this.bodiesAt = now;
+        if (s.horizon) { this.publishSky(s); return; }
         const ppu = (d: number) => (this.cssH / 2) / (d * Math.tan((s.fovYDeg * Math.PI) / 360));
         const at = (p: Vec3) => project(s.vp, p, this.cssW, this.cssH);
         const e = at([0, 0, 0]), m = at(s.moonPos), sun = at(s.sunPos);
@@ -549,6 +694,33 @@ class Renderer implements GlHandle {
         });
     }
 
+    // My Sky's geometry: every body's altitude, azimuth and place on screen (the Earth views' fields it shares keep their names).
+    private publishSky(s: SceneState): void {
+        const f = this.skyFrame;
+        if (!f) return;
+        const r1 = (x: number) => Math.round(x * 10) / 10, r2 = (x: number) => Math.round(x * 100) / 100, r5 = (x: number) => Math.round(x * 1e5) / 1e5;
+        const at = (b: { alt: number; az: number; x: number; y: number; v: boolean }) => ({ alt: r2(b.alt), az: r2(b.az), x: r1(b.x), y: r1(b.y), v: b.v ? 1 : 0 });
+        const look = { az: r2(this.look.az), alt: r2(this.look.alt) };
+        this.o.canvas.dataset.glBodies = JSON.stringify({
+            w: this.cssW, h: this.cssH, view: 'mysky', mix: r2(this.sky.mix), dim: r2(s.dim), t: this.lastMs, look,
+            observer: { lat: r2(this.observer.lat), lon: r2(this.observer.lon), place: this.observer.place },
+            light: { day: r2(f.light.day), stars: r2(f.light.stars), milkyWay: r2(f.light.milkyWay) },
+            horizonY: r1(toScreen(f.view, horizonDir(f.horizon, 0, this.look.az), this.cssW, this.cssH).y),
+            sun: { ...at(f.sun), glow: r1(f.sun.glow), dim: r2(f.sun.dim) },
+            moon: { ...at(f.moon), r: r1(f.moon.r) },
+            planets: f.planets.map(p => {
+                const a = altAz(f.horizon, normalize(p.pos));
+                return { n: p.name, lon: r1(p.lon), alt: r2(a.alt), az: r2(a.az), x: r1(p.x), y: r1(p.y), r: r1(p.look.core), g: r2(p.gain), hi: r2(p.hi), v: p.gain > 0.08 ? 1 : 0, edge: p.edge };
+            }),
+            ring: { R: SKY_RADIUS },
+            vp: Array.from(s.vp, r5),
+            rects: this.skyRects,
+            ringVis: this.scene.ringVisibility().ring,
+            labels: this.labels.boxes().map(l => ({ n: l.name, x: r1(l.cx), y: r1(l.cy), w: r1(l.w), h: r1(l.h), v: l.visible ? 1 : 0, ...(l.o !== undefined ? { o: r2(l.o) } : {}) })),
+            note: skyNote(this.look, this.observer.place, f.sun.alt),
+        });
+    }
+
     draw(frame: GlFrame): void {
         if (this.lost || this.disposed) return;
         this.lastMs = frame.date.getTime();
@@ -560,6 +732,13 @@ class Renderer implements GlHandle {
         this.cam.blend += (this.cam.blendTarget - this.cam.blend) * k;
         this.swing = stepStandSwing(this.swing, standTargetDeg(this.o.params.standSide, this.cam.pitchTarget), dt * 1000, frame.reduced);
 
+        const goal = this.sky.on ? 1 : 0;                            // the move into or out of My Sky
+        if (this.sky.mix !== goal) {
+            const step = Math.min(frame.dtMs, 50) / SKY_MOVE_MS;
+            this.sky.mix = frame.reduced ? goal : clamp(this.sky.mix + (goal > this.sky.mix ? step : -step), 0, 1);
+        }
+        const inSky = this.sky.mix >= 0.5;
+
         // The auto tour: nobody has touched it for a while, so it moves to the next view (and stops at once on any input).
         const tour = stepTour(this.tour, {
             enabled: this.settings.tour, reduced: frame.reduced, hidden: document.hidden, menuOpen: document.getElementById('sky-menu') !== null,
@@ -570,19 +749,34 @@ class Renderer implements GlHandle {
         this.tour = tour.state;
         if (tour.go) this.setFrame(tour.go);
 
-        const ig = this.introNow(performance.now());
+        const ig = inSky ? null : this.introNow(performance.now());
         const t0 = performance.now();
-        const s = this.buildState(frame, ig);
+        const s = inSky ? this.buildSky(frame) : this.buildState(frame, ig);
+        s.dim = ease(Math.abs(this.sky.mix - 0.5) * 2);
+        if (!inSky && this.sky.mix > 0) s.zoom = this.zoomAt(s);
         this.scene.draw(s);
-        const body = this.bodyScreen(s);
-        this.labels.update({
+        const common = {
             vp: s.vp, cssW: this.cssW, cssH: this.cssH, sunName: constellationAtLongitude(frame.sky.sunLon),
-            dist: s.dist, ringRadius: s.ringRadius, opacity: 1, rects: this.rects, dtMs: frame.dtMs,
-            moon: { x: body.moon.x, y: body.moon.y, r: body.moon.r, earth: body.earth, hidden: body.moon.hidden, glyph: moonGlyph(frame.sky.elong, this.o.params.lat) },
-            planets: this.layer.views,
-            sun: this.sunScreen,
-            ...(ig ? { progress: (i: number, n: number) => labelProgress(ig.t, i, n) } : {}),
-        });
+            dist: s.dist, ringRadius: s.ringRadius, opacity: s.dim, dtMs: frame.dtMs,
+        };
+        const f = this.skyFrame;
+        if (inSky && f) {
+            this.labels.update({
+                ...common, rects: this.skyRects, planets: f.views, anchors: f.anchors, compass: f.compass,
+                ...(f.moon.up ? { moon: { x: f.moon.x, y: f.moon.y, r: f.moon.r, earth: { x: f.moon.x, y: f.moon.y - 1, r: 0 }, hidden: !f.moon.v, glyph: f.moon.glyph } } : {}),   // the label hangs below the Moon
+                ...(f.sun.alt > 0 ? { sun: { x: f.sun.x, y: f.sun.y, glow: f.sun.glow } } : {}),
+            });
+        } else {
+            const body = this.bodyScreen(s);
+            this.labels.update({
+                ...common, rects: this.rects,
+                moon: { x: body.moon.x, y: body.moon.y, r: body.moon.r, earth: body.earth, hidden: body.moon.hidden, glyph: moonGlyph(frame.sky.elong, this.observer.lat) },
+                planets: this.layer.views,
+                sun: this.sunScreen,
+                ...(ig ? { progress: (i: number, n: number) => labelProgress(ig.t, i, n) } : {}),
+            });
+        }
+        this.labels.setNote(inSky && f ? skyNote(this.look, this.observer.place, f.sun.alt) : null, s.dim);
         this.labels.setTitle(ig ? ig.parts.title : 0);
         this.publishBodies(s);
         const act = this.perf.frame(frame.dtMs, performance.now() - t0, performance.now(), this.scene.gpuMs());

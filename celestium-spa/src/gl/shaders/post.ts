@@ -48,6 +48,8 @@ uniform vec2 uRes;            // canvas px
 uniform vec2 uCenter;         // dial centre, canvas px
 uniform float uRadius;
 uniform float uExposure;
+uniform float uDim;           // 1, or less during the move into or out of My Sky
+uniform vec3 uZoom;           // xy: the point pushed towards (uv); z: how far in (1: not at all)
 
 vec3 aces(vec3 x) {
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
@@ -61,11 +63,12 @@ float hash12(vec2 p) {
     return fract((p3.x + p3.y) * p3.z);
 }
 void main() {
-    vec3 hdr = texture(uScene, vUv).rgb;
-    if (uBloomAmt > 0.0) hdr += texture(uBloom, vUv).rgb * uBloomAmt;
+    vec2 uv = uZoom.xy + (vUv - uZoom.xy) / uZoom.z;
+    vec3 hdr = texture(uScene, uv).rgb;
+    if (uBloomAmt > 0.0) hdr += texture(uBloom, uv).rgb * uBloomAmt;
     vec3 col = oetf(aces(hdr * uExposure));
     float r = length(gl_FragCoord.xy - uCenter) / uRadius;
-    col *= mix(1.0, 0.80, smoothstep(0.9, 2.1, r));                       // vignette: the room falls away
+    col *= mix(1.0, 0.80, smoothstep(0.9, 2.1, r)) * uDim;                // vignette: the room falls away
     float n = hash12(gl_FragCoord.xy + fract(uTime) * 61.7) - 0.5;
     col += n * (uGrain + 1.0 / 255.0);                                    // faint grain doubles as a dither
     outColor = vec4(col, 1.0);

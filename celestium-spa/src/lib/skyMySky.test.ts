@@ -165,7 +165,7 @@ describe('the words', () => {
     it('says where you stand and which way, and when daylight hides the stars', () => {
         expect(skyNote({ az: 180, alt: 20 }, 'default', -30)).toBe('Looking south from Paris');
         expect(skyNote({ az: 0, alt: 80 }, 'mine', -2)).toBe('Looking up from your location');
-        expect(skyNote({ az: 90, alt: 20 }, 'pin', 12)).toBe('Looking east from your pin · daylight hides the stars');
+        expect(skyNote({ az: 90, alt: 20 }, 'pin', 12)).toBe('Looking east from your pin\nDaylight hides the stars');
     });
 });
 

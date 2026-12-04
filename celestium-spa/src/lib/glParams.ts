@@ -1,16 +1,17 @@
 // URL switches for the GPU landing. Everything is opt-in: without gl=1 nothing here is read.
 
 export type Tier = 'lite' | 'standard' | 'cinematic';
-export type FrameMode = 'float' | 'stand' | 'dial';
+export type FrameMode = 'float' | 'stand' | 'dial' | 'mysky';
 export type Handedness = 'physical' | 'mirror';
 
 export interface GlParams {
     enabled: boolean;                       // ?gl=1
     tier: Tier | null;                      // ?q=lite|standard|cinematic
-    frame: FrameMode;                       // ?frame=float|stand|dial
+    frame: FrameMode;                       // ?frame=float|stand|dial|mysky
     pitchDeg: number | null;                // ?pitch=18..90 (Cosmos..Dial)
     lat: number;                            // ?lat= the "you" pin (D4: no geolocation prompt)
     lon: number;                            // ?lon=
+    pinned: boolean;                        // the URL gave a pin (?lat= or ?lon=), not the default one
     fixedMs: number | null;                 // ?t= epoch ms or ISO: freeze model time (deterministic stills)
     perf: boolean;                          // ?perf=1
     intro: 'auto' | 'always' | 'never';     // ?intro=1 forces, ?intro=0 suppresses
@@ -21,7 +22,7 @@ export interface GlParams {
     hand: Handedness | null;                // ?hand=mirror|physical: starts the Menu's Earth setting; null = not in the URL, so the stored value decides
     tour: boolean | null;                   // ?tour=0|1: forces the auto tour off or on; null = the Menu setting decides
     tourMs: [number, number] | null;        // ?tourMs=idle,dwell: shorter tour times (milliseconds, at least 200) for tests and captures
-    frameSet: boolean;                      // the URL chose a frame (?frame=float|stand|dial): that pins the view and turns the tour off
+    frameSet: boolean;                      // the URL chose a frame (?frame=float|stand|dial|mysky): that pins the view and turns the tour off
 }
 
 // D4: Paris until M1 brings an approximate location.
@@ -41,7 +42,7 @@ const inRange = (v: number | null, lo: number, hi: number, fallback: number): nu
 
 const OFF: GlParams = {
     enabled: false, tier: null, frame: 'float', pitchDeg: null, lat: DEFAULT_LAT, lon: DEFAULT_LON,
-    fixedMs: null, perf: false, intro: 'auto', grid: false, capture: false, standSide: 'auto', faint: true, hand: null, tour: null, tourMs: null, frameSet: false,
+    fixedMs: null, perf: false, intro: 'auto', grid: false, capture: false, standSide: 'auto', faint: true, hand: null, tour: null, tourMs: null, frameSet: false, pinned: false,
 };
 
 // Without gl=1 every other switch is ignored: the default landing must not change for any URL.
@@ -62,10 +63,11 @@ export function parseGlParams(search: string): GlParams {
     return {
         enabled: true,
         tier: tier !== null && TIERS.includes(tier) ? (tier as Tier) : null,
-        frame: frame === 'stand' || frame === 'dial' ? frame : 'float',
+        frame: frame === 'stand' || frame === 'dial' || frame === 'mysky' ? frame : 'float',
         pitchDeg: pitch === null ? null : Math.min(90, Math.max(18, pitch)),
         lat: inRange(num(q.get('lat')), -90, 90, DEFAULT_LAT),
         lon: inRange(num(q.get('lon')), -180, 180, DEFAULT_LON),
+        pinned: inRange(num(q.get('lat')), -90, 90, DEFAULT_LAT) !== DEFAULT_LAT || inRange(num(q.get('lon')), -180, 180, DEFAULT_LON) !== DEFAULT_LON,
         fixedMs,
         perf: q.get('perf') === '1',
         intro: intro === '1' ? 'always' : intro === '0' ? 'never' : 'auto',
@@ -76,6 +78,6 @@ export function parseGlParams(search: string): GlParams {
         hand: q.get('hand') === 'mirror' || q.get('hand') === 'physical' ? (q.get('hand') as Handedness) : null,
         tour: q.get('tour') === '0' ? false : q.get('tour') === '1' ? true : null,
         tourMs: tourMs.length === 2 && tourMs.every(v => v >= 200) ? [tourMs[0], tourMs[1]] : null,
-        frameSet: frame === 'float' || frame === 'stand' || frame === 'dial',
+        frameSet: frame === 'float' || frame === 'stand' || frame === 'dial' || frame === 'mysky',
     };
 }

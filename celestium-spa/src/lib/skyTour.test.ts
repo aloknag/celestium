@@ -26,6 +26,14 @@ describe('the order', () => {
     });
 });
 
+describe('My Sky', () => {
+    it('is never part of the tour: it neither goes there nor leaves it', () => {
+        expect(TOUR_ORDER).not.toContain('mysky');
+        expect(run(initialTour, {}, 60_000, 16, 'mysky').moves).toEqual([]);
+        expect(run(initialTour, {}, 60_000).moves.map(m => m.to)).not.toContain('mysky');
+    });
+});
+
 describe('stepTour: when it starts and what it does', () => {
     it('waits for 12 s of quiet, then moves to the next view', () => {
         const r = run(initialTour, {}, TOUR_IDLE_MS + 100);

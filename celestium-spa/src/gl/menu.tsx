@@ -108,7 +108,7 @@ function Wanderers({ controlRef }: { controlRef: RefObject<GlHandle | null> }): 
                             type="button"
                             data-menu-item
                             data-wanderer={w.name}
-                            aria-label={wandererLabel(w)}
+                            aria-label={w.below ? `${wandererLabel(w)}, ${w.below}` : wandererLabel(w)}
                             onClick={() => {
                                 controlRef.current?.highlight(w.name);
                                 document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
@@ -126,11 +126,44 @@ function Wanderers({ controlRef }: { controlRef: RefObject<GlHandle | null> }): 
                                 <span>{t.distance}</span>
                                 <span>{t.mag}</span>
                             </span>
-                            <span className="mt-0.5 block text-[12px] text-night-dim">{t.sky}</span>
+                            <span className="mt-0.5 block text-[12px] text-night-dim">{w.below ?? t.sky}</span>
                         </button>
                     </li>
                 );
             })}
+        </>
+    );
+}
+
+// A line of explanation under a row.
+function Note({ children }: { children: string }): ReactElement {
+    return (
+        <li className="gl-root">
+          <p className="m-0 px-3.5 pb-2.5 text-[12px] leading-snug text-night-dim">{children}</p>
+        </li>
+    );
+}
+
+// My Sky's pin: the location is asked for only when this is tapped, and kept only until the page closes.
+function Location({ place, locating, onAsk }: { place: GlUiState['place']; locating: GlUiState['locating']; onAsk: () => void }): ReactElement {
+    const text = locating === 'asking' ? 'Asking…' : place === 'mine' ? 'Using your location' : 'Use my location';
+    return (
+        <>
+            <li className="gl-root">
+              <div className={`${RULE} px-1.5 py-1`}>
+                <button
+                    type="button"
+                    data-menu-item
+                    data-sky="locate"
+                    aria-disabled={locating === 'asking'}
+                    onClick={onAsk}
+                    className={`block min-h-[40px] w-full rounded-[11px] px-2 text-left text-[15px] text-night-text transition-colors hover:bg-[rgba(190,205,255,0.08)] ${FOCUS}`}
+                >
+                    {text}
+                </button>
+              </div>
+            </li>
+            {locating === 'denied' && <Note>Location not shared: the pin stays where it was.</Note>}
         </>
     );
 }
@@ -142,13 +175,13 @@ const KEYS: ReadonlyArray<readonly [string, string]> = [
     ['M', 'open or close this menu'],
 ];
 
-function Keys(): ReactElement {
+function Keys({ mySky }: { mySky: boolean }): ReactElement {
     return (
         <li className="gl-root">
           <div className={`${RULE} px-3.5 py-3`}>
             <p className="m-0 font-sky-mono text-[10px] uppercase tracking-[0.28em] text-night-dim">Keys</p>
             <dl className="m-0 mt-2 grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-1.5 text-[13px] text-night-dim">
-                {KEYS.map(([k, what]) => (
+                {(mySky ? [...KEYS, ['Shift ← → ↑ ↓', 'look around'] as const] : KEYS).map(([k, what]) => (
                     <div key={k} className="contents">
                         <dt><kbd className="font-sky-mono text-[12px] text-night-text">{k}</kbd></dt>
                         <dd className="m-0">{what}</dd>
@@ -194,7 +227,7 @@ function Credits(): ReactElement {
     );
 }
 
-const NONE: GlUiState = { mirror: false, tour: true, paused: false };      // while there is no handle (the page fell back to Canvas 2D)
+const NONE: GlUiState = { mirror: false, tour: true, paused: false, mySky: false, place: 'default', locating: 'idle' };      // while there is no handle (the page fell back to Canvas 2D)
 
 export function GlMenuSection({ controlRef }: { controlRef: RefObject<GlHandle | null> }): ReactElement {
     // the handle is read inside the store callbacks, never during render
@@ -210,10 +243,12 @@ export function GlMenuSection({ controlRef }: { controlRef: RefObject<GlHandle |
                 options={[{ value: 'physical', text: 'Physical' }, { value: 'mirror', text: 'Mirrored' }]}
                 onChange={v => set('mirror', v === 'mirror')}
             />
+            {ui.mySky && <Note>Not used in My Sky: the sky is shown as it is.</Note>}
             <Switch label="Auto tour" checked={ui.tour} onChange={on => set('tour', on)} />
             <Switch label="Pause" hint="Space" checked={ui.paused} onChange={() => controlRef.current?.togglePause()} />
+            <Location place={ui.place} locating={ui.locating} onAsk={() => controlRef.current?.locate()} />
             <Wanderers controlRef={controlRef} />
-            <Keys />
+            <Keys mySky={ui.mySky} />
             <Credits />
         </>
     );

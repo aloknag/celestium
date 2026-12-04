@@ -43,6 +43,7 @@ export interface Wanderer extends PlanetPos {
     evening: boolean;        // east of the Sun, so it sets after it: the evening sky (else the morning sky)
     rate: number;            // longitude change in degrees a day, negative when retrograde
     retro: boolean;
+    below?: string;          // My Sky only: it is under the horizon, and when it comes up
 }
 
 const eclipticLon = (name: PlanetName, date: Date): number => norm360(Astronomy.Ecliptic(Astronomy.GeoVector(BODY[name], date, true)).elon);

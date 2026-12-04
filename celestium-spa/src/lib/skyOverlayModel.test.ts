@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { distanceToRects, glareDim, overlayClass, overlayRects, rectsOverlap, pointInRects } from './skyOverlayModel';
+import { distanceToRects, glareDim, mySkyNoteRect, overlayClass, overlayRects, rectsOverlap, pointInRects } from './skyOverlayModel';
 
 const SIZES: Array<[number, number]> = [[320, 568], [390, 844], [768, 1024], [1280, 800], [1366, 768], [1920, 1080], [844, 390]];
 
@@ -41,6 +41,17 @@ describe('overlayRects', () => {
 
     it('short windows have no sentence and no controls', () => {
         expect(overlayRects(844, 390).length).toBeLessThan(overlayRects(1280, 800).length);
+    });
+});
+
+describe("My Sky's line of words", () => {
+    it.each(SIZES)('%ix%i: is on screen, above the chips and clear of every other block', (w, h) => {
+        const note = mySkyNoteRect(w, h), rects = overlayRects(w, h);
+        expect(note.x0).toBeGreaterThanOrEqual(0);
+        expect(note.x1).toBeLessThanOrEqual(w);
+        expect(note.y0).toBeGreaterThanOrEqual(0);
+        expect(note.y1).toBeLessThanOrEqual(rects[rects.length - 1].y0);         // the chips are last
+        for (const r of rects) expect(rectsOverlap(note, r)).toBe(false);
     });
 });
 

@@ -13,6 +13,7 @@ export function overlayClass(w: number, h: number): OverlayClass {
 }
 
 const CHIP_H = 34;
+const CHIPS_W = 276;                 // the four frame chips and their gaps
 
 export function overlayRects(w: number, h: number): Rect[] {
     const cls = overlayClass(w, h);
@@ -24,13 +25,13 @@ export function overlayRects(w: number, h: number): Rect[] {
             { x0: w / 2 - half, y0: 20, x1: w / 2 + half, y1: phoneReadoutBottom(w) + 4 },                    // wordmark + readout
             { x0: w - 16 - 96, y0: 14, x1: w - 16, y1: 58 },                                                 // menu
             { x0: (w - sentenceW) / 2, y0: sentenceTop, x1: (w + sentenceW) / 2, y1: h - 26 },              // sentence (3 lines)
-            { x0: w / 2 - 100, y0: sentenceTop - 8 - CHIP_H, x1: w / 2 + 100, y1: sentenceTop - 8 },         // frame chips
+            { x0: w / 2 - CHIPS_W / 2, y0: sentenceTop - 8 - CHIP_H, x1: w / 2 + CHIPS_W / 2, y1: sentenceTop - 8 },   // frame chips
         ];
     }
     const readout: Rect = { x0: 24, y0: 20, x1: 296, y1: 168 };
     const menu: Rect = { x0: w - 24 - 98, y0: 18, x1: w - 24, y1: 62 };
     if (cls === 'short') {
-        return [readout, menu, { x0: 28, y0: h - 8 - CHIP_H, x1: 224, y1: h - 8 }];
+        return [readout, menu, { x0: 28, y0: h - 8 - CHIP_H, x1: 28 + CHIPS_W, y1: h - 8 }];
     }
     const wide = w >= SPEC.wideMinW;
     const sentenceW = wide ? Math.min(680, w - 780) : Math.min(680, w * 0.92);
@@ -40,8 +41,18 @@ export function overlayRects(w: number, h: number): Rect[] {
         menu,
         { x0: (w - sentenceW) / 2, y0: h - bottom - 2 * SPEC.sentence.lineDesktop, x1: (w + sentenceW) / 2, y1: h - bottom }, // sentence (2 lines)
         { x0: w - 28 - 344, y0: h - 26 - 74, x1: w - 28, y1: h - 26 },                                                       // rhythm controls
-        { x0: 28, y0: h - 26 - CHIP_H, x1: 28 + 196, y1: h - 26 },                                                           // frame chips
+        { x0: 28, y0: h - 26 - CHIP_H, x1: 28 + CHIPS_W, y1: h - 26 },                                                       // frame chips
     ];
+}
+
+// My Sky's line of words, above the chips (up to two lines): the CSS in src/gl/labels.ts.
+export function mySkyNoteRect(w: number, h: number): Rect {
+    const bottom = h - (h < SPEC.shortMaxH ? 48 : w < SPEC.desktopMinW ? 142 : 68);
+    if (w < SPEC.desktopMinW) {
+        const half = Math.min(340, 0.92 * w) / 2;
+        return { x0: w / 2 - half, y0: bottom - 30, x1: w / 2 + half, y1: bottom };
+    }
+    return { x0: 28, y0: bottom - 30, x1: 28 + 340, y1: bottom };
 }
 
 export const pointInRects = (x: number, y: number, rects: Rect[], margin: number): boolean =>

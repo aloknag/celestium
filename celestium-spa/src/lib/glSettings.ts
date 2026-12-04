@@ -2,6 +2,7 @@
 // says something, else from what the visitor chose last time, else from the defaults; a change in the Menu is
 // remembered in localStorage, which may be blocked (the page must work without it).
 import type { GlParams } from './glParams';
+import type { Place } from './skyMySky';
 import type { StorageLike } from './skyIntro';
 
 export interface GlSettings {
@@ -9,8 +10,9 @@ export interface GlSettings {
     tour: boolean;       // Auto tour: cycle Float, Stand and Dial when nobody is touching it (default on)
 }
 
-// What the Menu shows: the two settings, plus whether time is paused (not remembered: a page that opens paused would be a clock that is wrong).
-export interface GlUiState extends GlSettings { paused: boolean }
+// What the Menu shows: the two settings, plus whether time is paused (not remembered: a page that opens paused would be a clock that is wrong),
+// whether My Sky is on, and where its pin is (the location asked for is kept in memory only).
+export interface GlUiState extends GlSettings { paused: boolean; mySky: boolean; place: Place; locating: 'idle' | 'asking' | 'denied' }
 
 export const SETTINGS_KEY = 'celestium.gl.settings.v1';
 
