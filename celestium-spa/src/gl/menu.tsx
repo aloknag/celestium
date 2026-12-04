@@ -1,7 +1,7 @@
 // The GPU landing's part of the Menu: settings, the Wanderers, keys and credits. It lives in the lazy chunk, so the default
 // landing never pays for it; Landing passes it to the Menu once the GPU scene is on screen. Each row is a
 // <li className="gl-root"> around a <div>: the classes inside come from the lazy stylesheet, scoped under .gl-root.
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import type { ReactElement, RefObject } from 'react';
 import type { GlSettings, GlUiState } from '../lib/glSettings';
 import type { Wanderer } from '../lib/skyPlanets';
@@ -230,6 +230,8 @@ export function Credits(): ReactElement {
 const NONE: GlUiState = { mirror: false, tour: true, paused: false, away: null, place: 'default', locating: 'idle' };      // while there is no handle (the page fell back to Canvas 2D)
 
 export function GlMenuSection({ controlRef }: { controlRef: RefObject<GlHandle | null> }): ReactElement {
+    // The Menu is the way to the Instrument: opening it fetches that chunk, so the move does not wait on the network.
+    useEffect(() => { void import('./instrument/pages'); }, []);
     // the handle is read inside the store callbacks, never during render
     const subscribe = useCallback((l: () => void) => controlRef.current?.subscribe(l) ?? noop, [controlRef]);
     const getSnapshot = useCallback(() => controlRef.current?.getUi() ?? NONE, [controlRef]);

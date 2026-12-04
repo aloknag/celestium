@@ -987,9 +987,11 @@ class Renderer implements GlHandle {
             dist: s.dist, ringRadius: s.ringRadius, opacity: s.dim, dtMs: frame.dtMs,
         };
         const f = this.skyFrame;
-        // The names step back while the System move runs (gone from 0.2 s in until 0.2 s before it lands): moving twenty of them
-        // cost a throttled phone several frames a second.
-        const names = m > 0 && m < 1 ? clamp((Math.abs(m - 0.5) - 0.37) / 0.13, 0, 1) : 1;
+        // The names step back while the System move, or the Instrument's, runs (gone from 0.2 s in until 0.2 s before it
+        // lands): moving twenty of them cost a throttled phone several frames a second.
+        const stageM = this.stage?.m ?? 0;
+        const move = m > 0 && m < 1 ? m : stageM > 0 && stageM < 1 ? stageM : null;
+        const names = move === null ? 1 : clamp((Math.abs(move - 0.5) - 0.37) / 0.13, 0, 1);
         const skip = names === 0 && this.namesGone;
         this.namesGone = names === 0;
         common.opacity *= names;
@@ -1004,7 +1006,7 @@ class Renderer implements GlHandle {
             const o = this.systemFrame;
             this.labels.update({ ...common, rects: o.labelRects, planets: o.views, sun: { x: o.sun.x, y: o.sun.y, glow: (o.sun.r / 0.075) * 0.5 } });
         } else {
-            if (s.stage) this.drawStageLabels(s, frame.sky.sunLon, s.dim * smoother(s.stage.m));
+            if (s.stage) this.drawStageLabels(s, frame.sky.sunLon, s.dim * smoother(s.stage.m) * names);
             else this.stageLabels?.hide();
             const marks = s.stage ? (this.stageLabels?.boxes() ?? []).map(b => ({ x0: b.x - b.w / 2, y0: b.y - b.h / 2, x1: b.x + b.w / 2, y1: b.y + b.h / 2 })) : [];
             const body = this.bodyScreen(s);

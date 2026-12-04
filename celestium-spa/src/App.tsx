@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 
@@ -8,11 +8,26 @@ import { Help } from './pages/Help';
 import { Landing } from './pages/Landing';
 import type { SceneLink } from './pages/Landing';
 
-const InstrumentPage = lazy(() => import('./gl/instrument/pages').then(m => ({ default: m.InstrumentPage })));
 const ManifestoPage = lazy(() => import('./gl/instrument/pages').then(m => ({ default: m.ManifestoPage })));
 
+// Not React.lazy: a Suspense retry is time-sliced too, and under the GPU sky it took a second. A loaded layer mounts
+// within the navigation; the first load mounts it in one go when the chunk arrives (the Menu fetches it ahead).
+type InstrumentPage = typeof import('./gl/instrument/pages').InstrumentPage;
+let loaded: InstrumentPage | null = null;
 function InstrumentLayer({ scene }: { scene: SceneLink }) {
-  return <Suspense fallback={null}><InstrumentPage scene={scene} /></Suspense>;
+  const [Page, setPage] = useState<InstrumentPage | null>(() => loaded);
+  useEffect(() => {
+    if (Page) return;
+    let gone = false;
+    void import('./gl/instrument/pages').then(m => {
+      loaded = m.InstrumentPage;
+      if (!gone) setPage(() => m.InstrumentPage);
+    });
+    return () => {
+      gone = true;
+    };
+  }, [Page]);
+  return Page ? <Page scene={scene} /> : null;
 }
 
 // With ?gl=1, / and /cosmos are one page: the sky stays alive and only what lies over it changes.
@@ -55,9 +70,13 @@ function Pages() {
   );
 }
 
+// The router renders a navigation in a transition, which React time-slices: with the GPU sky drawing every frame, a phone
+// took half a second to put the Instrument up, and the camera waits for it. With ?gl=1 it renders at once.
+const SYNC = parseGlParams(window.location.search).enabled;
+
 function App() {
   return (
-    <BrowserRouter>
+    <BrowserRouter unstable_useTransitions={SYNC ? false : undefined}>
       <Pages />
     </BrowserRouter>
   );

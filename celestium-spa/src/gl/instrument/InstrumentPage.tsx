@@ -81,8 +81,10 @@ export function InstrumentPage({ scene }: { scene: SceneLink }): ReactElement {
         transition: { duration: reduced ? 0 : 0.9, delay: reduced ? 0 : delay },
     });
 
-    // The flat dial gives way to the sky once the sky is up, and comes back if it fails.
-    const dial = (
+    // The flat dial gives way to the sky once the sky is up, and comes back if it fails. Arriving from the sky, it is not
+    // even mounted until then (that mount is part of the tap's answer).
+    const [arrivedFromSky] = useState(() => scene.up);
+    const dial = (arrivedFromSky && scene.up) ? null : (
         <motion.div {...appear(0.1)} className="h-full w-full">
             <div className={`h-full w-full ${reduced ? '' : 'transition-[opacity,visibility] duration-700'} ${scene.up ? 'invisible opacity-0' : ''}`}>
                 <FlatDial
