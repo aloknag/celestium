@@ -105,11 +105,12 @@ export function planetLabels(fs: PlanetFrame[]): PlanetLabelView[] {
     }));
 }
 
-// The planets' screen data, worked out again only when their picture would change, like the ring's own fade: the ring has moved a
-// quarter of a pixel under one of them (or the Sun or the Earth has, which decide who is in the glare or behind), the ephemeris
-// has moved on, the highlight or the ignition is running, or the text or the screen changed. The idle sway moves the ring about a
+// The planets' screen data, worked out again only when their picture would change, like the ring's own fade: the ring has moved
+// half a pixel under one of them (or the Sun or the Earth has, which decide who is in the glare or behind), the ephemeris has
+// moved on, the highlight or the ignition is running, or the text or the screen changed. The idle sway moves the ring about a
 // twentieth of a pixel a frame, so a still sky costs a few projections a frame and nothing else, which matters on a slow phone.
-const MOVE_PX = 0.25;
+// The discs are placed in the scene, not on the screen, so only their names can be a fraction of a pixel behind.
+const MOVE_PX = 0.5;
 
 export class PlanetLayer {
     frames: PlanetFrame[] = [];

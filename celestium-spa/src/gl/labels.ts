@@ -97,7 +97,8 @@ export class Labels {
     private readonly pColor: string[] = [];
     private readonly pText: string[] = [];
     private readonly pBox: Array<LabelBox | null> = [];               // where each name was last placed: a name that fades out is still there
-    private pPlaced: { views: PlanetLabelView[]; rects: Rect[]; keepOff: Rect[]; boxes: Array<LabelBox | null> } | null = null;   // the last placement, reused while nothing it depends on moved
+    private pPlaced: { views: PlanetLabelView[]; rects: Rect[]; keepOff: Rect[]; base: number; items: Placed[]; placed: Array<{ box: LabelBox; at: number } | null> } | null = null;   // the last placement, reused while nothing it depends on moved
+    private pSettled: { placed: object; strong: Rect[]; info: LabelInfo[] } | null = null;   // the last update, when every fade had arrived: nothing to do while it holds
 
     // labels are positioned on the unit ring (sectorLabels(1, 0)); update() scales them to the real one.
     constructor(host: HTMLElement, labels: SectorLabel[]) {
@@ -272,13 +273,11 @@ export class Labels {
             this.measurePlanet(i);
         }
         const last = this.pPlaced;                     // the same planets (the same screen data) and nothing the markers keep off has moved
-        if (last && last.views === ps && last.rects === v.rects && sameRects(last.keepOff, keepOff)) {
-            return last.boxes.map((box, i) => {
-                if (!box) return null;
-                items.push({ box, priority: ps[i].priority });
-                return { box, at: items.length - 1 };
-            });
+        if (last && last.views === ps && last.rects === v.rects && last.base === items.length && sameRects(last.keepOff, keepOff)) {
+            for (const it of last.items) items.push(it);
+            return last.placed;
         }
+        const base = items.length;
         const earth = v.moon?.earth;
         const placed: Array<{ box: LabelBox; at: number } | null> = ps.map(() => null);
         const markers: MarkerIn[] = [];
@@ -307,7 +306,7 @@ export class Labels {
             items.push({ box, priority: ps[s.id].priority });
             placed[s.id] = { box, at: items.length - 1 };
         }
-        this.pPlaced = { views: ps, rects: v.rects, keepOff, boxes: placed.map(p => (p ? p.box : null)) };
+        this.pPlaced = { views: ps, rects: v.rects, keepOff, base, items: items.slice(base), placed };
         return placed;
     }
 
@@ -316,6 +315,12 @@ export class Labels {
     // never shows through another while it fades out.
     private updatePlanets(v: LabelView, placed: Array<{ box: LabelBox; at: number } | null>, vis: boolean[], k: number, stronger: Array<{ rect: Rect; o: number }>): void {
         const ps = v.planets ?? [];
+        const strong = stronger.filter(s => s.o > GHOST).map(s => s.rect);
+        const done = this.pSettled;                  // same placement, same stronger names, every fade arrived: nothing would be written
+        if (done && !v.progress && done.placed === placed && sameRects(done.strong, strong) && placed.every((pl, i) => (pl !== null && vis[pl.at] === true ? 1 : 0) === this.pShown[i])) {
+            for (const i of done.info) this.info.push(i);
+            return;
+        }
         const o = ps.map((p, i) => {
             const pl = placed[i];
             if (pl) this.pBox[i] = pl.box;
@@ -324,7 +329,7 @@ export class Labels {
             if (Math.abs(this.pShown[i] - (visible ? 1 : 0)) < 0.004) this.pShown[i] = visible ? 1 : 0;
             return (p.edge ? 1 : 1 - 0.5 * p.far) * v.opacity * this.pShown[i] * (v.progress ? v.progress(this.labels.length - 1, this.labels.length) : 1);
         });
-        const drawn = stronger.filter(s => s.o > GHOST).map(s => s.rect);
+        const drawn = [...strong];
         const order = ps.map((_, i) => i).sort((a, b) => ps[a].priority - ps[b].priority || a - b);
         for (const i of order) {
             const box = this.pBox[i];
@@ -345,6 +350,7 @@ export class Labels {
             const [w, h] = this.pSize[i];
             this.info.push({ name: p.name, cx: pl ? pl.box.cx : p.x, cy: pl ? pl.box.cy : p.y, w, h, visible: pl !== null && vis[pl.at] === true, o: o[i] });
         });
+        this.pSettled = { placed, strong, info: this.info.slice(this.info.length - ps.length) };
     }
 
     // The Moon label: glyph (only redrawn when the phase moves), place, fade.

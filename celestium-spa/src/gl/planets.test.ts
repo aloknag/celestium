@@ -90,21 +90,21 @@ describe('PlanetLayer', () => {
     const laid: Rect[] = [];                                       // the renderer keeps one array until the screen is laid out again
     const still = (o: Partial<PlanetEnv> = {}) => env({ rects: laid, ...o });
 
-    it('keeps the same frames, draws and names while the picture has not moved a quarter of a pixel', () => {
+    it('keeps the same frames, draws and names while the picture has not moved half a pixel', () => {
         const layer = new PlanetLayer();
         expect(fresh(layer, still())).toBe(true);
         const { draws, views } = layer;
         expect(fresh(layer, still())).toBe(false);
-        expect(fresh(layer, still({ vp: nudged(0.2) }))).toBe(false);
+        expect(fresh(layer, still({ vp: nudged(0.45) }))).toBe(false);
         expect(layer.draws).toBe(draws);
         expect(layer.views).toBe(views);
     });
 
-    it('works them out again once the ring has moved a quarter of a pixel from where they were worked out, however slowly it crept there', () => {
+    it('works them out again once the ring has moved half a pixel from where they were worked out, however slowly it crept there', () => {
         const layer = new PlanetLayer();
         layer.update(ps, still());
-        expect(fresh(layer, still({ vp: nudged(0.15) }))).toBe(false);
-        expect(fresh(layer, still({ vp: nudged(0.3) }))).toBe(true);                     // from the first position, not from the last look
+        expect(fresh(layer, still({ vp: nudged(0.3) }))).toBe(false);
+        expect(fresh(layer, still({ vp: nudged(0.6) }))).toBe(true);                     // from the first position, not from the last look
     });
 
     it('also for new positions, another highlight or level of it, the ignition, new text rectangles or screen size', () => {
