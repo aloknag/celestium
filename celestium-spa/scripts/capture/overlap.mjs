@@ -13,6 +13,8 @@
 // Moon ring; its orbits stay inside the ring, its planets' names (the Earth's too) and words are checked with the rest.
 // The Instrument and the Manifesto (frame "instrument") are DOM and SVG: no two pieces of text may sit on each other,
 // no words on the dial's Moon or true Sun, nothing past the sides; the dial's moving labels are walked through a year.
+// The flat dial is checked with WebGL off; then the scene under the layer: its ring, names and marks must keep off the
+// layer's text, and its names off each other.
 //
 // From celestium-spa/, with the dev server or a preview running:
 //   node scripts/capture/overlap.mjs [--base http://localhost:5199] [--only 1280x800] [--frames float,stand,dial,mysky,system,instrument] [--quick] [--approach-only]
@@ -191,26 +193,39 @@ for (const [w, h] of APPROACH) {
 }
 // ---- the Instrument and the Manifesto (Wave E) --------------------------------------------------------------------------------------
 const INSTRUMENT_CLASHES = () => {
+    // what is left of a box once every scrolling or clipping ancestor has had its say
+    const shown = (el, r) => {
+        let { left, top, right, bottom } = r;
+        for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+            if (!/(auto|scroll|hidden)/.test(getComputedStyle(p).overflowY)) continue;
+            const c = p.getBoundingClientRect();
+            left = Math.max(left, c.left); top = Math.max(top, c.top); right = Math.min(right, c.right); bottom = Math.min(bottom, c.bottom);
+        }
+        return right - left > 0.5 && bottom - top > 0.5 ? { left, top, right, bottom } : null;
+    };
     const root = document.querySelector('[data-instrument], [data-manifesto]');
     const boxes = [];
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
         const el = n.parentElement;
-        if (!n.textContent.trim() || el.closest('.sr-only, title, [hidden]')) continue;
+        if (!n.textContent.trim() || el.closest('.sr-only, title, [hidden]') || getComputedStyle(el).visibility === 'hidden') continue;
         const range = document.createRange();
         range.selectNodeContents(n);
-        for (const r of range.getClientRects()) if (r.width > 0.5 && r.height > 0.5) boxes.push({ r, el: el.closest('text, button, p, li, dt, dd, h1, h2, a, label') ?? el, say: n.textContent.trim().slice(0, 24) });
+        for (const raw of range.getClientRects()) {
+            const r = shown(el, raw);
+            if (r) boxes.push({ r, el: el.closest('text, button, p, li, dt, dd, h1, h2, a, label') ?? el, say: n.textContent.trim().slice(0, 24) });
+        }
     }
     for (const [selector, say] of [['[data-dial] circle[r="36"]', 'the Moon'], ['[data-true-sun] circle[r="7"]', 'the true Sun']]) {
         const el = document.querySelector(selector);
-        if (el) boxes.push({ r: el.getBoundingClientRect(), el, say });
+        if (el && getComputedStyle(el).visibility !== 'hidden') boxes.push({ r: el.getBoundingClientRect(), el, say });
     }
     const over = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
     const clashes = boxes.flatMap((a, i) => boxes.slice(i + 1)
         .filter((b) => a.el !== b.el && !a.el.contains(b.el) && !b.el.contains(a.el) && over(a.r, b.r))
         .map((b) => `${a.say} / ${b.say}`));
     const off = boxes.filter((b) => b.r.left < -0.5 || b.r.right > window.innerWidth + 0.5).map((b) => b.say);
-    return { clashes: [...new Set(clashes)], off: [...new Set(off)], boxes: boxes.length };
+    return { clashes: [...new Set(clashes)], off: [...new Set(off)], boxes: boxes.length, text: boxes.map((b) => ({ x0: b.r.left, y0: b.r.top, x1: b.r.right, y1: b.r.bottom })) };
 };
 if (ASKED.includes('instrument') && !APPROACH_ONLY) {
     const year = Array.from({ length: 24 }, (_, i) => new Date(Date.UTC(2026, 11, 4) + i * 15.25 * 86400e3).toISOString());
@@ -224,20 +239,59 @@ if (ASKED.includes('instrument') && !APPROACH_ONLY) {
         page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
         page.on('pageerror', (e) => errors.push(e.message));
         await page.route('https://fonts.googleapis.com/**', (r) => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+        await page.addInitScript(() => {                                                            // the flat dial: no WebGL
+            const real = HTMLCanvasElement.prototype.getContext;
+            HTMLCanvasElement.prototype.getContext = function (type, ...rest) { return /webgl/.test(type) ? null : real.call(this, type, ...rest); };
+        });
         for (const [path_, iso] of [...(sweep ? [...few, ...year] : few).map((t) => ['cosmos', t]), ['help', few[0]]]) {
             await page.clock.setFixedTime(new Date(iso));
             await page.goto(`${BASE}/${path_}?gl=1`, { waitUntil: 'load' });
             await page.waitForSelector(path_ === 'cosmos' ? '[data-dial]' : '[data-manifesto]');
             for (const b of await page.$$('[data-section] h2 button')) await b.click();         // phones: with every section open
             await page.waitForTimeout(1700);                                                       // the ignition has finished
-            const found = await page.evaluate(INSTRUMENT_CLASHES);
+            const { text: _, ...found } = await page.evaluate(INSTRUMENT_CLASHES);
             checked++;
             if (found.clashes.length || found.off.length || errors.length || found.boxes < 5) problems.push({ w, h, frame: 'instrument', tag: `${path_} ${iso.slice(0, 10)}`, ...found, errors: errors.splice(0), ringInText: found.clashes.length });
         }
         console.error(`  ${w}x${h} instrument`);
         await ctx.close();
     }
-    console.error(`  instrument: ${checked} pages checked`);
+    console.error(`  instrument: ${checked} flat pages checked`);
+
+    // the scene under the layer
+    const dates = ['2026-12-04T14:00:00Z', '2027-03-17T00:00:00Z', '2027-09-22T09:00:00Z'];
+    const solstices = ['2027-01-03T12:00:00Z', '2027-03-26T12:00:00Z', '2027-06-21T12:00:00Z', '2027-09-26T12:00:00Z', '2027-12-23T12:00:00Z'];   // the Sun by VE SS AE WS
+    for (const [w, h] of VIEWPORTS) {
+        const sweep = (w === 1280 && h === 800) || (w === 390 && h === 844);
+        for (const iso of sweep ? [...dates, ...solstices] : dates) {
+            const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, timezoneId: 'Europe/Paris' });
+            const page = await ctx.newPage();
+            const errors = [];
+            page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+            page.on('pageerror', (e) => errors.push(e.message));
+            await page.route('https://fonts.googleapis.com/**', (r) => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+            await page.clock.setFixedTime(new Date(iso));
+            await page.goto(`${BASE}/cosmos?gl=1&cap=1`, { waitUntil: 'load' });
+            await page.waitForSelector('[data-instrument][data-sky-up="1"]', { timeout: 60000 });
+            await page.waitForTimeout(2200);
+            const { text, ...found } = await page.evaluate(INSTRUMENT_CLASHES);
+            const raw = await page.locator('canvas[data-sky="gl"]').getAttribute('data-gl-bodies');
+            const b = JSON.parse(raw);
+            const ring = circle(b.vp, b.ring.R, w, h, 360);
+            const words = [...b.labels.filter((l) => l.v).map((l) => ({ ...l, n: l.n })), ...(b.stage?.marks ?? [])];
+            const scene = {
+                ringInText: ring.filter((p_, i) => Number(b.ringVis[i]) >= 2 && hit(p_[0], p_[1], text, PAD)).length,
+                labelsOverText: words.filter((l) => boxHit(l, text)).length,
+                labelsOverLabels: touching(words).map((p_) => p_.join(' / ')),
+                marksMissing: ['VE', 'SS', 'AE', 'WS'].filter((n) => !b.stage?.marks.some((m) => m.n === n)),
+            };
+            checked++;
+            const bad = scene.ringInText + scene.labelsOverText + scene.labelsOverLabels.length + scene.marksMissing.length + found.clashes.length + found.off.length + errors.length;
+            if (bad || b.stage?.m !== 1) problems.push({ w, h, frame: 'instrument', tag: `scene ${iso.slice(0, 10)}`, ...scene, ...found, m: b.stage?.m, errors, ringInText: scene.ringInText || found.clashes.length });
+            await ctx.close();
+        }
+        console.error(`  ${w}x${h} instrument scene`);
+    }
     instrumentChecked = checked;
 }
 await browser.close();

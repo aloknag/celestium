@@ -1,8 +1,8 @@
 // Interaction checks for the GPU landing, driven through Edge with real pointer events, plus the frames for the
 // evidence sheets: scrub (8 frames while dragging the Earth, then the snap back), tilt (the Dial-to-Stand orbit),
 // the ignition (a frame every 350 ms), the frame chips, double-tap reset, the planets (Wave B: where they are, the Menu's
-// Wanderers, the highlight, YEAR, mirrored, keyboard, a phone), My Sky (Wave C), System (Wave D), reduced motion, and the Instrument (Wave E).
-//   node scripts/capture/interact.mjs [--base http://localhost:5199] [--out ../docs/capture/t6] [--only ignition,scrub,tilt,frozen,menu,keys,tour,moon,credits,planets,title,mysky,system,reduced,instrument]
+// Wanderers, the highlight, YEAR, mirrored, keyboard, a phone), My Sky (Wave C), System (Wave D), reduced motion, and the Instrument (Wave E): its values and, over the sky, its dial.
+//   node scripts/capture/interact.mjs [--base http://localhost:5199] [--out ../docs/capture/t6] [--only ignition,scrub,tilt,frozen,menu,keys,tour,moon,credits,planets,title,mysky,system,reduced,instrument,stage]
 // Prints PASS / FAIL per check and exits 1 if any failed. Stills go to the out folder (gitignored).
 import { chromium } from 'playwright-core';
 import * as Astronomy from 'astronomy-engine';
@@ -1242,6 +1242,8 @@ async function bothPages(label, at, solar = null) {
     const geo = solar === 'granted' ? HOME : null;
     const old = await pageAt('/cosmos', { at, geo });
     const now = await pageAt('/cosmos?gl=1', { at, geo });
+    // the digits finish rolling only once the GPU sky has loaded (a busy first second)
+    await now.page.waitForSelector('[data-instrument][data-sky-up="1"]', { timeout: 60000 });
     await wait(old.page, 1500);
     await wait(now.page, 1500);
     if (solar) {
@@ -1376,9 +1378,10 @@ if (want('instrument')) {
         await wait(page, 1500);
         const m = await page.evaluate(() => {
             const root = document.querySelector('[data-instrument]');
+            const scrollers = [...root.querySelectorAll('*')].filter((e) => getComputedStyle(e).overflowY === 'auto');
             const tops = [...document.querySelectorAll('[data-symbol]')].map((b) => Math.round(b.getBoundingClientRect().top));
             const row = document.querySelector('[data-coordinate] > div');
-            return { x: root.scrollWidth - root.clientWidth, y: root.scrollHeight - root.clientHeight, doc: document.documentElement.scrollWidth - window.innerWidth, oneLine: new Set(tops).size === 1, rowOverflow: row.scrollWidth - row.clientWidth };
+            return { x: Math.max(root.scrollWidth - root.clientWidth, ...scrollers.map((e) => e.scrollWidth - e.clientWidth)), y: root.scrollHeight - root.clientHeight, doc: document.documentElement.scrollWidth - window.innerWidth, oneLine: new Set(tops).size === 1, rowOverflow: row.scrollWidth - row.clientWidth };
         });
         const desktop = w >= 1024 && h >= 600;
         check(`layout ${w}x${h}: one line, no sideways scroll${desktop ? ', no vertical overflow' : ''}`, m.x <= 0 && m.doc <= 0 && m.rowOverflow <= 0 && m.oneLine && (!desktop || m.y <= 0), JSON.stringify(m));
@@ -1390,7 +1393,7 @@ if (want('instrument')) {
     {
         const { ctx, page } = await pageAt('/cosmos?gl=1', { reduced: true, at: '2026-12-04T14:00:00Z' });
         await page.waitForSelector('[data-section]');
-        const opacities = await page.evaluate(() => [...document.querySelectorAll('[data-section], [data-dial]')].map((el) => getComputedStyle(el.closest('[data-section]') ?? el.parentElement).opacity));
+        const opacities = await page.evaluate(() => [...document.querySelectorAll('[data-section], [data-dial]')].map((el) => getComputedStyle(el.closest('[data-section]') ?? el.parentElement.parentElement).opacity));
         check('reduced motion: the layer does not ignite', opacities.every((o) => o === '1'), opacities.join(' '));
         await ctx.close();
     }
@@ -1400,7 +1403,7 @@ if (want('instrument')) {
         const query = '?gl=1&lat=10&hand=mirror&tour=0';
         const { ctx, page, errors } = await pageAt(`/${query}`);
         await page.waitForSelector('canvas[data-gl-ready="1"]', { timeout: 60000 });
-        const hrefs = async () => { await page.click('[data-sky="menu-button"]'); const got = await page.evaluate(() => [...document.querySelectorAll('#sky-menu a')].map((a) => a.getAttribute('href'))); await page.keyboard.press('Escape'); return got; };
+        const hrefs = async () => { await page.click('[data-sky="menu-button"]'); const got = await page.evaluate(() => [...document.querySelectorAll('#sky-menu a')].map((a) => a.getAttribute('href')).filter((h) => h.startsWith('/'))); await page.keyboard.press('Escape'); return got; };   // not the credits' links
         const fromSky = await hrefs();
         check('links: the landing Menu keeps the query', fromSky.join(' ') === `/cosmos${query} /help${query}`, fromSky.join(' '));
         await page.click('[data-sky="menu-button"]'); await page.getByRole('link', { name: 'Open the instrument' }).click();
@@ -1429,7 +1432,7 @@ if (want('instrument')) {
                 await page.click('[data-sky="menu-button"]');
                 links = await page.evaluate(() => [...document.querySelectorAll('#sky-menu a')].map((a) => a.getAttribute('href')).join(' '));
             }
-            const loaded = requests.filter((u) => /\/assets\/(pages|gl)-/.test(u));
+            const loaded = requests.filter((u) => /\/assets\/(pages|glSettings)/.test(u) || /\/(tex|data)\//.test(u));
             const fresh = await page.locator('[data-instrument], [data-manifesto]').count();
             check(`default ${route}: the old page, no lazy chunk${route === '/' ? ', the old Menu links' : ''}`, loaded.length === 0 && fresh === 0 && (route !== '/' || links === '/cosmos /help'), `${loaded.join(' ')} ${links}`);
             await ctx.close();
@@ -1451,6 +1454,175 @@ if (want('instrument')) {
         };
         const [a, b] = [await words('/help'), await words('/help?gl=1')];
         check('manifesto: the same words as the old page', a === b && a.length > 1200, a === b ? `${a.length} characters` : `old ${a.slice(0, 80)} / new ${b.slice(0, 80)}`);
+    }
+}
+
+// ---- the Instrument over the sky (Wave E part 2): one scene for / and /cosmos?gl=1 ------------------------------
+const glb = (page) => page.evaluate(() => JSON.parse(document.querySelector('canvas[data-sky="gl"]')?.dataset.glBodies ?? '{}'));
+const skyUp = (page) => page.waitForSelector('[data-instrument][data-sky-up="1"]', { timeout: 60000 });
+const centre = (page, selector) => page.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, selector);
+const mark = (b, n) => b.stage?.marks.find((m) => m.n === n);
+const toSky = async (page) => { await page.click('[data-sky="menu-button"]'); await page.locator('#sky-menu a', { hasText: 'Sky' }).click(); };
+const toInstrument = async (page) => { await page.click('[data-sky="menu-button"]'); await page.getByRole('link', { name: 'Open the instrument' }).click(); await page.waitForSelector('[data-instrument]'); };
+const pressedChip = (page) => page.evaluate(() => document.querySelector('[data-sky="frames"] button[aria-pressed="true"]')?.textContent?.trim().toLowerCase() ?? null);
+
+if (want('stage')) {
+    // A direct load: the settled dial, no title card; the ring where the flat dial had it; now, with the planets away.
+    {
+        const { ctx, page, errors, requests } = await pageAt('/cosmos?gl=1&cap=1&t=2027-01-01T00:00:00Z');
+        let titled = 0;
+        for (let i = 0; i < 20; i++) {
+            titled = Math.max(titled, await page.evaluate(() => Number([...document.querySelectorAll('[data-gl="labels"] div')].find((d) => d.textContent?.startsWith('We do not watch'))?.style.opacity ?? 0)));
+            await wait(page, 150);
+        }
+        await skyUp(page);
+        await wait(page, 1200);
+        check('stage: a direct load shows no title card', titled === 0, `largest opacity ${titled}`);
+        const b = await glb(page);
+        const box = await centre(page, '[data-stage]');
+        const flat = await page.evaluate(() => getComputedStyle(document.querySelector('[data-dial]')).visibility);
+        check('stage: the sky is up and the flat dial has given way', b.stage?.on === 1 && b.stage.m === 1 && flat === 'hidden', `${JSON.stringify(b.stage)?.slice(0, 90)} dial ${flat}`);
+        check('stage: the ring is laid where the flat dial was', Math.hypot(b.earth.x - box.x, b.earth.y - box.y) < 1.5, `earth ${b.earth.x},${b.earth.y} box ${box.x.toFixed(1)},${box.y.toFixed(1)}`);
+        const [ve, ss] = [mark(b, 'VE'), mark(b, 'SS')];
+        check('stage: the equinox at the top, running counter-clockwise (physical)', !!ve && !!ss && ve.y < b.earth.y - 50 && Math.abs(ve.x - b.earth.x) < 2 && ss.x < b.earth.x - 50, JSON.stringify([ve, ss]));
+        check('stage: the calendar gap stands by the Sun', b.stage.marks.some((m) => /^[+−]\d+\.\d°$/.test(m.n)), b.stage.marks.map((m) => m.n).join(' '));
+        check('stage: ?t= is not applied; the sky shows now', Math.abs(b.t - Date.now()) < 5000, new Date(b.t).toISOString());
+        const names = b.labels.filter((l) => l.v && ['MERCURY', 'VENUS', 'MARS', 'JUPITER', 'SATURN'].includes(l.n));
+        check('stage: no planets on the dial', names.length === 0 && (await page.evaluate(() => [...document.querySelectorAll('[data-gl="labels"] span')].filter((e) => /^(MERCURY|VENUS|MARS|JUPITER|SATURN)$/i.test(e.textContent) && Number(e.style.opacity) > 0.04).length)) === 0, names.map((n) => n.n).join(' '));
+        // time stands at now: no key or drag turns it
+        await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight'); await page.keyboard.press(' ');
+        await page.mouse.move(box.x + 60, box.y); await page.mouse.down(); await page.mouse.move(box.x - 80, box.y + 40, { steps: 8 }); await page.mouse.up();
+        await wait(page, 600);
+        const after = await glb(page);
+        check('stage: no drag, arrow or Space turns or holds time', Math.abs(after.t - Date.now()) < 5000, `${((after.t - Date.now()) / 1000).toFixed(1)} s from now`);
+        await page.click('[data-sky="menu-button"]');
+        await page.locator('#sky-menu', { hasText: 'ESO' }).waitFor({ timeout: 10000 }).catch(() => {});
+        const credits = await page.locator('#sky-menu').innerText();
+        check('stage: the Menu has Sky, Instrument, Manifesto and the credits', /Sky/.test(credits) && /Instrument/.test(credits) && /Manifesto/.test(credits) && /Credits/i.test(credits) && /ESO/.test(credits) && /NASA/.test(credits), credits.replace(/\s+/g, ' ').slice(0, 120));
+        await page.keyboard.press('Escape');
+        await page.focus('[data-symbol="alpha"]'); await wait(page, 400);
+        const fa = (await glb(page)).stage.focus;
+        await page.focus('[data-symbol="rho"]'); await wait(page, 400);
+        const fr = (await glb(page)).stage.focus;
+        await page.screenshot({ path: path.join(OUT, 'stage-rho.png') });
+        check('stage: focusing a symbol tells the sky (α, then ρ)', fa === 'alpha' && fr === 'rho', `${fa} ${fr}`);
+        check('stage: the textures and stars came once', requests.filter((u) => /\/tex\/.*(earth-day|earthDay)/i.test(u)).length <= 1, `${requests.filter((u) => /\/(tex|data)\//.test(u)).length} asset requests`);
+        check('stage: no console errors', errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+    // A URL that asks for another view still opens on the settled dial.
+    for (const view of ['system', 'mysky']) {
+        const { ctx, page } = await pageAt(`/cosmos?gl=1&cap=1&frame=${view}`);
+        await skyUp(page);
+        const b = await glb(page);
+        await wait(page, 150);
+        const first = await glb(page);
+        check(`stage: a direct load with ?frame=${view} starts on the dial`, (first.view ?? 'earth') === 'earth' && first.stage?.m === 1, `view ${b.view ?? 'earth'} then ${first.view ?? 'earth'}, m ${first.stage?.m}`);
+        await ctx.close();
+    }
+    // Mirrored: clockwise, on the sky and on the flat dial alike.
+    {
+        const { ctx, page } = await pageAt('/cosmos?gl=1&cap=1&hand=mirror');
+        await skyUp(page);
+        await wait(page, 800);
+        const b = await glb(page);
+        const flatSS = await page.evaluate(() => Number([...document.querySelectorAll('[data-dial] text')].find((t) => t.textContent === 'SS')?.getAttribute('x')));
+        check('stage: mirrored, the dial runs clockwise, on the sky and the flat dial', b.mirror === 1 && mark(b, 'SS')?.x > b.earth.x + 50 && flatSS > 350, `sky SS ${mark(b, 'SS')?.x} earth ${b.earth.x} flat SS ${flatSS}`);
+        await ctx.close();
+        const flat = await pageAt('/cosmos?gl=1', { w: 1280, h: 800 });
+        await flat.page.waitForSelector('[data-dial]');
+        const physical = await flat.page.evaluate(() => Number([...document.querySelectorAll('[data-dial] text')].find((t) => t.textContent === 'SS')?.getAttribute('x')));
+        check('stage: physical, the flat dial runs counter-clockwise', physical < 250, `flat SS ${physical}`);
+        await flat.ctx.close();
+    }
+    // From the landing and back: the same canvas, a move rather than a page change, and the view you left.
+    {
+        const { ctx, page, errors, requests } = await pageAt('/?gl=1&cap=1&intro=0&tour=0');
+        await page.waitForSelector('canvas[data-gl-ready="1"]', { timeout: 60000 });
+        await wait(page, 1200);
+        await page.evaluate(() => { document.querySelector('canvas[data-sky="gl"]').dataset.same = 'yes'; });
+        for (const [view, chip] of [['float', 'float'], ['stand', 'stand'], ['dial', 'dial'], ['system', 'system'], ['mysky', 'my sky']]) {
+            await page.locator('[data-sky="frames"] button', { hasText: new RegExp(`^${chip}$`, 'i') }).click();
+            await wait(page, view === 'system' ? 2200 : view === 'mysky' ? 1800 : 1500);
+            if (view === 'mysky') { for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight'); await wait(page, 900); }
+            const before = await glb(page);
+            const asked = requests.length;
+            await toInstrument(page);
+            await wait(page, 450);
+            const mid = (await glb(page)).stage?.m;
+            await wait(page, 1800);
+            const on = await glb(page);
+            const same = await page.evaluate(() => document.querySelector('canvas[data-sky="gl"]').dataset.same);
+            check(`stage from ${view}: the same scene moves onto the dial`, same === 'yes' && on.stage?.m === 1 && (view === 'mysky' || (mid > 0 && mid < 1)) && requests.slice(asked).every((u) => !/\/(tex|data)\//.test(u)), `same ${same}, m ${mid} then ${on.stage?.m}, view ${on.view ?? 'earth'}`);
+            await toSky(page);
+            await wait(page, 2400);
+            const back = await pressedChip(page);
+            const returned = await glb(page);
+            const kept = view !== 'mysky' || Math.abs(returned.look?.az - before.look?.az) < 1;
+            check(`stage back to ${view}: the view you left`, back === chip && !returned.stage && kept, `chip ${back}${view === 'mysky' ? `, look ${before.look?.az} then ${returned.look?.az}` : ''}`);
+        }
+        await page.locator('[data-sky="frames"] button', { hasText: /^float$/i }).click();
+        await page.keyboard.press('ArrowRight');
+        await wait(page, 700);
+        check('stage: the time keys work again on the sky', (await status(page)) === 'Simulated', await status(page));
+        check('stage navigation: no console errors', errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+    // The Earth setting chosen on the sky carries over.
+    {
+        const { ctx, page } = await pageAt('/?gl=1&cap=1&intro=0&tour=0');
+        await page.waitForSelector('canvas[data-gl-ready="1"]', { timeout: 60000 });
+        await wait(page, 800);
+        await page.click('[data-sky="menu-button"]');
+        await page.getByRole('radio', { name: 'Mirrored' }).click();
+        await page.keyboard.press('Escape');
+        await toInstrument(page);
+        await wait(page, 2000);
+        const b = await glb(page);
+        check('stage: Mirrored chosen on the sky holds on the Instrument', b.mirror === 1 && mark(b, 'SS')?.x > b.earth.x, `mirror ${b.mirror} SS ${mark(b, 'SS')?.x}`);
+        await page.evaluate(() => localStorage.clear());
+        await ctx.close();
+    }
+    // The observer: Paris is the pin until there is a location; then the pin is where you are.
+    {
+        const { ctx, page } = await pageAt('/cosmos?gl=1&cap=1', { geo: { latitude: -33.87, longitude: 151.21 } });
+        await skyUp(page);
+        await wait(page, 1000);
+        const note = await page.textContent('[data-value="pin"]').catch(() => null);
+        const paris = (await glb(page)).pin;
+        await page.click('[data-mode="TRUE_SOLAR"]');
+        await wait(page, 1500);
+        const there = (await glb(page)).pin;
+        check('stage: the pin is Paris until a location, then where you are', note === 'The pin on the sky is Paris, the default.' && (await page.locator('[data-value="pin"]').count()) === 0 && Math.hypot(there.x - paris.x, there.y - paris.y) > 10, `"${note}" ${JSON.stringify(paris)} then ${JSON.stringify(there)}`);
+        await ctx.close();
+    }
+    // Reduced motion: the dial is simply there.
+    {
+        const { ctx, page } = await pageAt('/?gl=1&cap=1&intro=0&tour=0', { reduced: true });
+        await page.waitForSelector('canvas[data-gl-ready="1"]', { timeout: 60000 });
+        await wait(page, 800);
+        await toInstrument(page);
+        await wait(page, 250);
+        const m = (await glb(page)).stage?.m;
+        check('stage: reduced motion jumps to the dial', m === 1, `m ${m} after 250 ms`);
+        await ctx.close();
+    }
+    // Phones: the dial stays put and the sections stay usable, short screens included.
+    for (const [w, h] of [[320, 568], [390, 844]]) {
+        const { ctx, page, errors } = await pageAt('/cosmos?gl=1&cap=1', { w, h, touch: true });
+        await skyUp(page);
+        await wait(page, 1200);
+        const heads = await page.evaluate((vh) => [...document.querySelectorAll('[data-section] h2')].map((e) => e.getBoundingClientRect().bottom <= vh), h);
+        await page.tap('[data-section="Observer"] h2 button');
+        await page.tap('[data-section="Moon"] h2 button').catch(async () => { await page.locator('[data-section="Moon"] h2 button').scrollIntoViewIfNeeded(); await page.tap('[data-section="Moon"] h2 button'); });
+        const box = await centre(page, '[data-stage]');
+        await page.locator('[data-value="tide"]').scrollIntoViewIfNeeded();
+        const tide = await page.locator('[data-value="tide"]').isVisible();
+        const boxAfter = await centre(page, '[data-stage]');
+        check(`stage ${w}x${h}: all four sections in view, they scroll under a dial that stays`, heads.length === 4 && heads.every(Boolean) && tide && Math.abs(box.y - boxAfter.y) < 0.5, `${heads} tide ${tide} dial moved ${(boxAfter.y - box.y).toFixed(1)}`);
+        await page.screenshot({ path: path.join(OUT, `stage-${w}x${h}.png`) });
+        check(`stage ${w}x${h}: no console errors`, errors.length === 0, errors.join(' | '));
+        await ctx.close();
     }
 }
 
