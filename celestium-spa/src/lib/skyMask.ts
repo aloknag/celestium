@@ -8,13 +8,17 @@ import type { Rect } from './skyOverlayModel';
 export const EDGE_MARGIN = 12;     // px: fully drawn this far in from the screen edge, gone at the edge
 export const TEXT_CLEAR = 4;       // px: gone this close to text
 export const TEXT_FADE = 14;       // px: fully back this much further out
+export const EDGE_SLACK_PX = 1;    // px: the ring is judged this much nearer the edge than it is (see maskAlpha)
 
 const smooth = (a: number, b: number, x: number) => {
     const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
     return t * t * (3 - 2 * t);
 };
 
-export function maskAlpha(x: number, y: number, w: number, h: number, rects: Rect[]): number {
-    const edge = Math.min(x, w - x, y, h - y);
+// edgeSlack: judge the point this much nearer the screen edge. The ring's mask is redone only once it has moved a quarter of a
+// pixel, so a segment can drift that far (more away from the probes) with a stale fade; without slack the fade is already visible
+// at 3.12 px from the edge and the idle sway could carry it inside 3 px.
+export function maskAlpha(x: number, y: number, w: number, h: number, rects: Rect[], edgeSlack = 0): number {
+    const edge = Math.min(x, w - x, y, h - y) - edgeSlack;
     return smooth(0, EDGE_MARGIN, edge) * smooth(TEXT_CLEAR, TEXT_CLEAR + TEXT_FADE, distanceToRects(x, y, rects));
 }

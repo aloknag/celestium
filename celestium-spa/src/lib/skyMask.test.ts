@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { EDGE_MARGIN, maskAlpha } from './skyMask';
+import { EDGE_MARGIN, EDGE_SLACK_PX, maskAlpha } from './skyMask';
 
 const rects = [{ x0: 100, y0: 100, x1: 200, y1: 150 }];
 
@@ -31,5 +31,14 @@ describe('maskAlpha: the hairline gives way near the screen edge and near text',
     });
     it('takes the smaller of the two: a corner near both an edge and text', () => {
         expect(maskAlpha(6, 6, 1280, 800, [{ x0: 12, y0: 12, x1: 60, y1: 40 }])).toBeLessThan(maskAlpha(6, 400, 1280, 800, []));
+    });
+    it('judged with the ring\'s slack, a segment that is drawn at all stays 3 px in even after drifting the most it can before the mask is redone', () => {
+        const drawnAt = (slack: number) => {                      // the nearest to the left edge, in px, at which the published digit (0 to 9) reaches 2
+            for (let x = 0; x < EDGE_MARGIN; x += 0.01) if (Math.round(9 * maskAlpha(x, 400, 1280, 800, [], slack)) >= 2) return x;
+            return EDGE_MARGIN;
+        };
+        expect(drawnAt(0)).toBeLessThan(3.2);                     // without slack there is 0.12 px of room: a quarter-pixel lag shows a segment inside 3 px
+        expect(drawnAt(EDGE_SLACK_PX)).toBeGreaterThan(3.75);     // with it there is three quarters of a pixel
+        expect(maskAlpha(EDGE_MARGIN + EDGE_SLACK_PX, 400, 1280, 800, [], EDGE_SLACK_PX)).toBe(1);    // and the ring is whole a pixel further in
     });
 });

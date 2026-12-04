@@ -4,7 +4,7 @@
 // Pass order: sky (Milky Way) -> stars -> Earth -> Moon -> hairlines -> Sun, all into one HDR target at
 // the render scale; then an optional quarter-resolution bloom and ONE composite pass to the canvas.
 import { project } from '../lib/mat4';
-import { maskAlpha } from '../lib/skyMask';
+import { EDGE_SLACK_PX, maskAlpha } from '../lib/skyMask';
 import type { Rect } from '../lib/skyOverlayModel';
 import { RING_FLOATS, buildRing } from '../lib/skyRing';
 import type { Mat3, Vec3 } from '../lib/vec';
@@ -202,7 +202,7 @@ export class Scene {
         const m = this.mask;
         for (let i = 0; i < this.ringCount; i++) {
             const p = this.segmentAt(i, s);
-            m[i] = maskAlpha(p.x, p.y, s.cssW, s.cssH, s.rects);
+            m[i] = maskAlpha(p.x, p.y, s.cssW, s.cssH, s.rects, EDGE_SLACK_PX);
         }
         const gl = this.gl;
         gl.bindBuffer(gl.ARRAY_BUFFER, this.maskBuf);
