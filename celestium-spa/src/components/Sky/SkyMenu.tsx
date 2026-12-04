@@ -3,7 +3,7 @@ import type { FocusEvent, KeyboardEvent, ReactElement, ReactNode } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { Link, useLocation } from 'react-router-dom';
 
-import { parseGlParams } from '../../lib/glParams';
+import { newPages } from '../../lib/glParams';
 
 const ITEMS = [
     { to: '/cosmos', label: 'Open the instrument' },
@@ -14,10 +14,10 @@ const FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outli
 
 // Top-right disclosure menu: a button that reveals the way onward to the HUD and the manifesto.
 // Closes on Escape, on a press outside, when focus leaves, or when an item is picked.
-// With ?gl=1 its links keep the query, so moving around never drops back to the old look.
+// With the new pages (?gl=1 or the default switch) its links keep the query, so moving around never changes the look.
 export function SkyMenu({ extra, items = ITEMS }: { extra?: ReactNode; items?: ReadonlyArray<{ to: string; label: string }> }): ReactElement {
     const { pathname, search } = useLocation();
-    const query = parseGlParams(search).enabled ? search : '';
+    const query = newPages(search) ? search : '';
     const [open, setOpen] = useState(false);
     const rootRef = useRef<HTMLDivElement>(null);
     const buttonRef = useRef<HTMLButtonElement>(null);

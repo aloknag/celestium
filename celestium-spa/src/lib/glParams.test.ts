@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { DEFAULT_LAT, DEFAULT_LON, parseGlParams } from './glParams';
+import { DEFAULT_LAT, DEFAULT_LON, newPages, parseGlParams } from './glParams';
 
 describe('parseGlParams', () => {
     it('is disabled without the gl param, so the default landing is untouched', () => {
@@ -12,6 +12,11 @@ describe('parseGlParams', () => {
         expect(p).toEqual(parseGlParams(''));
         expect(p.fixedMs).toBeNull();
         expect(p.lat).toBe(DEFAULT_LAT);
+    });
+
+    it('gives the new pages only with gl=1 while the GPU sky is not the default', () => {
+        expect(newPages('?gl=1')).toBe(true);
+        for (const s of ['', '?gl=0', '?q=lite']) expect(newPages(s)).toBe(false);
     });
 
     it('enables only for gl=1', () => {

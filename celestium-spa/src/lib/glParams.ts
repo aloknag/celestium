@@ -1,4 +1,6 @@
-// URL switches for the GPU landing. Everything is opt-in: without gl=1 nothing here is read.
+// URL switches for the GPU landing. Opt-in with gl=1 until lib/glDefault.ts turns it on for everyone (then gl=0 opts
+// out); while it is off for a URL, nothing here is read.
+import { GPU_BY_DEFAULT } from './glDefault';
 
 export type Tier = 'lite' | 'standard' | 'cinematic';
 export type FrameMode = 'float' | 'stand' | 'dial' | 'mysky' | 'system';
@@ -45,10 +47,11 @@ const OFF: GlParams = {
     fixedMs: null, perf: false, intro: 'auto', grid: false, capture: false, standSide: 'auto', faint: true, hand: null, tour: null, tourMs: null, frameSet: false, pinned: false,
 };
 
-// Without gl=1 every other switch is ignored: the default landing must not change for any URL.
+// Where the GPU sky is off (without gl=1, or with gl=0 once it is the default), every other switch is ignored: the
+// Canvas 2D landing must not change for any URL.
 export function parseGlParams(search: string): GlParams {
     const q = new URLSearchParams(search);
-    if (q.get('gl') !== '1') return OFF;
+    if (GPU_BY_DEFAULT ? q.get('gl') === '0' : q.get('gl') !== '1') return OFF;
     const pitch = num(q.get('pitch'));
     const t = q.get('t');
     let fixedMs: number | null = null;
@@ -81,3 +84,7 @@ export function parseGlParams(search: string): GlParams {
         frameSet: frame === 'float' || frame === 'stand' || frame === 'dial' || frame === 'mysky' || frame === 'system',
     };
 }
+
+// Whether this URL gets the new /cosmos and /help, and the Menu keeps its query: with the GPU sky, or for every URL
+// once it is the default (gl=0 then means the new pages without the GPU).
+export const newPages = (search: string): boolean => GPU_BY_DEFAULT || parseGlParams(search).enabled;

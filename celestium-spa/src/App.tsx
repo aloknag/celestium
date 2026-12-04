@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 
-import { parseGlParams } from './lib/glParams';
+import { newPages, parseGlParams } from './lib/glParams';
 import { Dashboard } from './pages/Dashboard';
 import { Help } from './pages/Help';
 import { Landing } from './pages/Landing';
@@ -30,14 +30,14 @@ function InstrumentLayer({ scene }: { scene: SceneLink }) {
   return Page ? <Page scene={scene} /> : null;
 }
 
-// With ?gl=1, / and /cosmos are one page: the sky stays alive and only what lies over it changes.
+// With the new pages (?gl=1, or the switch in lib/glDefault.ts), / and /cosmos are one page: the sky stays alive and only what lies over it changes.
 function SkyHost() {
   return <Landing instrument={useLocation().pathname === '/cosmos' ? InstrumentLayer : undefined} />;
 }
 
-// /help keeps the old look unless the URL says ?gl=1, as the landing does.
+// /help keeps the old look unless this URL gets the new pages.
 function NewLook({ old, next }: { old: ReactElement; next: ReactElement }) {
-  const on = parseGlParams(useLocation().search).enabled;
+  const on = newPages(useLocation().search);
   // The HUD's grain, scanlines and header flicker are off under this attribute (index.css).
   useEffect(() => {
     if (!on) return;
@@ -50,10 +50,10 @@ function NewLook({ old, next }: { old: ReactElement; next: ReactElement }) {
 }
 
 function Pages() {
-  const gl = parseGlParams(useLocation().search).enabled;
+  const fresh = newPages(useLocation().search);
   return (
     <Routes>
-      {gl ? (
+      {fresh ? (
         <Route element={<SkyHost />}>
           <Route path="/" element={null} />
           <Route path="/cosmos" element={null} />
