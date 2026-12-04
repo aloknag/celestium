@@ -2,7 +2,7 @@
 // the scene runs, summed by function and by file, per frame. Meant for the phone-sized case under CPU throttle.
 //
 //   node scripts/perf/profile.mjs [--base http://localhost:5199] [--view 390x844@2] [--tier standard] [--throttle 4]
-//        [--secs 8] [--top 25] [--query "tour=0"] [--json out.json]
+//        [--secs 8] [--top 25] [--query "tour=0"] [--json out.json] [--hold ArrowRight]
 //
 // Serve a production build that is not minified, or the function names are single letters:
 //   npx vite build --minify false --outDir /some/dir --emptyOutDir && npx vite preview --outDir /some/dir --port 5196
@@ -22,6 +22,7 @@ const SECS = +arg('--secs', 8);
 const TOP = +arg('--top', 25);
 const QUERY = arg('--query', 'tour=0');
 const JSON_OUT = arg('--json', null);
+const HOLD = arg('--hold', null);                  // a key held while profiling
 
 const browser = await chromium.launch({ channel: 'msedge', headless: true });
 const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: +dprText });
@@ -31,6 +32,7 @@ await cdp.send('Emulation.setCPUThrottlingRate', { rate: RATE });
 await page.goto(`${BASE}/?gl=1&perf=1&q=${TIER}&intro=0&${QUERY}`, { waitUntil: 'load' });
 await page.waitForSelector('canvas[data-gl-ready="1"]', { timeout: 90000 });
 await page.waitForTimeout(3000);                                                // dip, fade-ins, JIT warm-up
+if (HOLD) await page.keyboard.down(HOLD);
 await page.evaluate(() => window.__celestium.reset());
 await cdp.send('Profiler.enable');
 await cdp.send('Profiler.setSamplingInterval', { interval: 200 });             // microseconds

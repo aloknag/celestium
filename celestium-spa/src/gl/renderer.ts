@@ -94,7 +94,7 @@ const TOUCH_EVENTS = ['pointerdown', 'pointermove', 'wheel', 'touchstart', 'keyd
 const SUN_GLOW = 0.5;                            // Earth radii: where the Sun's glow has faded out
 const SKY_MOVE_MS = 1000;                        // into or out of My Sky: dips to dark half way
 const GROUND_PX = 0.35;                          // dragging the ground turns time as if the Earth there were this big (of the short side)
-const SKY_ARIA = 'The sky from your pin. Drag it, or Shift with the arrows, to look around; drag the ground, or Left and Right, to turn time. N returns to now, Space pauses, M opens the menu.';
+const SKY_ARIA = 'The sky from your pin. Drag the sky, or Shift with the arrows, to look around; drag the ground to turn time. Left and Right arrows turn time, N returns to now, Space pauses, M opens the menu.';
 const EARTH_ARIA = 'Live model of the sky: the Earth at the centre, the Sun and Moon on the ecliptic ring, the constellations around it. Left and Right arrows turn time, N returns to now, Space pauses, M opens the menu.';
 const ease = (t: number) => { const x = Math.min(1, Math.max(0, t)); return x * x * (3 - 2 * x); };
 const SECTORS = constellationSectors();

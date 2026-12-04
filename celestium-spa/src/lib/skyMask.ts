@@ -20,5 +20,6 @@ const smooth = (a: number, b: number, x: number) => {
 // at 3.12 px from the edge and the idle sway could carry it inside 3 px.
 export function maskAlpha(x: number, y: number, w: number, h: number, rects: Rect[], edgeSlack = 0): number {
     const edge = Math.min(x, w - x, y, h - y) - edgeSlack;
-    return smooth(0, EDGE_MARGIN, edge) * smooth(TEXT_CLEAR, TEXT_CLEAR + TEXT_FADE, distanceToRects(x, y, rects));
+    const kept = smooth(0, EDGE_MARGIN, edge);                     // off screen: the text need not be looked at
+    return kept === 0 ? 0 : kept * smooth(TEXT_CLEAR, TEXT_CLEAR + TEXT_FADE, distanceToRects(x, y, rects));
 }

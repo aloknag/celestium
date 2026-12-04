@@ -207,11 +207,13 @@ export class Scene {
         }
         if (!stale) return;
         const m = this.mask;
-        const d = this.ringData, z = s.horizon?.zenith;
+        const d = this.ringData, z = s.horizon?.zenith, f = s.fwd;
         for (let i = 0; i < this.ringCount; i++) {
-            const p = this.segmentAt(i, s), o = i * RING_FLOATS;
-            const gone = z !== undefined && (p.w <= 0 || d[o] * z[0] + d[o + 1] * z[1] + d[o + 2] * z[2] < 0);   // My Sky: behind the viewer or under the horizon
-            m[i] = gone ? 0 : maskAlpha(p.x, p.y, s.cssW, s.cssH, s.rects, EDGE_SLACK_PX);
+            const o = i * RING_FLOATS;
+            // My Sky: under the horizon or behind the viewer is not drawn, which is cheap to know without projecting
+            if (z !== undefined && (d[o] * z[0] + d[o + 1] * z[1] + d[o + 2] * z[2] < 0 || d[o] * f[0] + d[o + 1] * f[1] + d[o + 2] * f[2] <= 0)) { m[i] = 0; continue; }
+            const p = this.segmentAt(i, s);
+            m[i] = maskAlpha(p.x, p.y, s.cssW, s.cssH, s.rects, EDGE_SLACK_PX);
         }
         const gl = this.gl;
         gl.bindBuffer(gl.ARRAY_BUFFER, this.maskBuf);
@@ -221,7 +223,7 @@ export class Scene {
     }
 
     // Where the middle of ring segment i is on the screen (CSS px).
-    private segmentAt(i: number, s: SceneState): { x: number; y: number; w: number } {
+    private segmentAt(i: number, s: SceneState): { x: number; y: number } {
         const d = this.ringData, o = i * RING_FLOATS;
         const sc = d[o + 11] > 3.5 ? s.moonRingRadius : s.ringRadius;
         return project(s.vp, [((d[o] + d[o + 3]) / 2) * sc, ((d[o + 1] + d[o + 4]) / 2) * sc, ((d[o + 2] + d[o + 5]) / 2) * sc], s.cssW, s.cssH);
