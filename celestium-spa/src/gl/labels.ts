@@ -16,7 +16,7 @@ import { rectsOverlap } from '../lib/skyOverlayModel';
 import type { Rect } from '../lib/skyOverlayModel';
 import type { SectorLabel } from '../lib/skyRing';
 
-const LABEL = 'absolute left-0 top-0 whitespace-nowrap font-sky-mono leading-none will-change-transform [text-shadow:0_0_7px_rgba(3,5,12,0.95)]';
+export const LABEL = 'absolute left-0 top-0 whitespace-nowrap font-sky-mono leading-none will-change-transform [text-shadow:0_0_7px_rgba(3,5,12,0.95)]';
 const DIM = 'rgba(165,174,200,0.62)';
 const SUN = 'rgba(255,206,138,0.97)';
 const GAP_PX = 14;               // the box edge keeps this far from the ring
@@ -51,6 +51,7 @@ export interface PlanetLabelView {
 }
 
 export interface LabelView {
+    gains?: { names: number; moon: number };      // the Instrument's focus: how bright the constellation names and the Moon's stay
     vp: Mat4;
     cssW: number;
     cssH: number;
@@ -271,7 +272,7 @@ export class Labels {
             const el = this.els[i];
             this.shown[i] += ((vis[i] ? 1 : 0) - this.shown[i]) * k;
             if (Math.abs(this.shown[i] - (vis[i] ? 1 : 0)) < 0.004) this.shown[i] = vis[i] ? 1 : 0;
-            const o = (1 - 0.5 * p.far) * v.opacity * this.shown[i] * (v.progress ? v.progress(i, names) : 1);
+            const o = (1 - 0.5 * p.far) * v.opacity * this.shown[i] * (v.progress ? v.progress(i, names) : 1) * (i < names ? v.gains?.names ?? 1 : 1);
             const prev = this.last[i];
             if (!p.hidden && (Math.abs(prev[0] - p.box.cx) > MOVE_PX || Math.abs(prev[1] - p.box.cy) > MOVE_PX)) {
                 el.style.transform = `translate3d(${p.box.cx.toFixed(1)}px,${p.box.cy.toFixed(1)}px,0) translate(-50%,-50%)`;
@@ -418,7 +419,7 @@ export class Labels {
         }
         this.moonShown += ((visible ? 1 : 0) - this.moonShown) * k;
         if (Math.abs(this.moonShown - (visible ? 1 : 0)) < 0.004) this.moonShown = visible ? 1 : 0;
-        const o = v.opacity * this.moonShown * (v.progress ? v.progress(this.labels.length - 1, this.labels.length) : 1);
+        const o = v.opacity * this.moonShown * (v.progress ? v.progress(this.labels.length - 1, this.labels.length) : 1) * (v.gains?.moon ?? 1);
         const last = this.moonLast;
         if (Math.abs(last[0] - box.cx) > MOVE_PX || Math.abs(last[1] - box.cy) > MOVE_PX) {
             this.moonEl.style.transform = `translate3d(${box.cx.toFixed(1)}px,${box.cy.toFixed(1)}px,0) translate(-50%,-50%)`;

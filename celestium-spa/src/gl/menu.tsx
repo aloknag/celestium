@@ -194,7 +194,7 @@ function Keys({ mySky }: { mySky: boolean }): ReactElement {
 }
 
 // Who made what: ESO (CC BY 4.0, with a link to the licence), NASA, HEASARC, what was changed in each, and a note that the clouds are procedural.
-function Credits(): ReactElement {
+export function Credits(): ReactElement {
     return (
         <li className="gl-root">
           <div className={`${RULE} px-3.5 py-3`}>

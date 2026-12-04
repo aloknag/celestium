@@ -22,6 +22,7 @@ uniform float uSunLon;
 uniform vec2 uSector;         // the Sun's sector, [start, end) in degrees, end may exceed 360
 uniform float uReveal;        // 0..1: ring drawn outward from the Sun
 uniform float uGain;
+uniform float uMoonGain;      // on the Moon ring's segments only
 uniform float uSkyTick;
 out float vDist;
 out vec4 vColor;
@@ -73,7 +74,7 @@ void main() {
         alpha *= 1.0 + 2.2 * inSector;
     }
     float away = abs(mod(lon - uSunLon + 540.0, 360.0) - 180.0) / 180.0;           // 0 at the Sun, 1 opposite
-    alpha *= smoothstep(uReveal * 1.04 + 0.02, uReveal * 1.04 - 0.06, away) * uGain * aMask;
+    alpha *= smoothstep(uReveal * 1.04 + 0.02, uReveal * 1.04 - 0.06, away) * uGain * aMask * (kind > 3.5 ? uMoonGain : 1.0);
     vColor = vec4(rgb, alpha);
 }
 `;

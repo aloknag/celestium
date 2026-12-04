@@ -62,6 +62,8 @@ export interface SceneState {
     // System: the Earth drawn away from the middle and small, the orbits and sight lines. null in the Earth views.
     system: { earthAt: Vec3; earthK: number; m: number; orbits: Float32Array<ArrayBuffer>; ready: number; lines: Float32Array<ArrayBuffer>; lineCount: number } | null;
     dim: number; zoom: Vec3;                                  // the move between the two: how bright, and the point pushed towards (uv x, y) and how far
+    // The Instrument's dial (gl/stage.ts): its hairlines, and how bright the ring, Moon ring, arc and ticks stay.
+    stage?: { lines: { arc: Float32Array<ArrayBuffer>; ticks: Float32Array<ArrayBuffer> }; m: number; ringGain: number; moonGain: number; arcGain: number; tickGain: number } | null;
 }
 
 // Where the galactic centre sits in the ESO panorama (u). Longitude increases to the left.
@@ -97,6 +99,7 @@ export class Scene {
     private planetShown: PlanetDraw[] | null = null;          // whose values the planets' uniforms hold
     private atmosphere: Prog | null = null;                    // made the first time My Sky is drawn
     private hairs: { orbit: WebGLVertexArrayObject; extra: WebGLVertexArrayObject; orbitBuf: WebGLBuffer; extraBuf: WebGLBuffer; ones: WebGLBuffer; uploaded: number } | null = null;   // System's, made when first drawn
+    private stageHairs: ReturnType<Scene['makeStageHairs']> | null = null;   // the Instrument's, made when first drawn
     private target: Target | null = null;
     private bloomA: Target | null = null;
     private bloomB: Target | null = null;
@@ -202,7 +205,7 @@ export class Scene {
     // changed: a camera at rest, a frozen sky and the slow sway skip most frames.
     private updateMask(s: SceneState): void {
         const seen = this.maskSeen;
-        const step = s.system && s.system.m < 1 ? 4 : 1;          // the move into or out of System: judge every fourth segment
+        const step = (s.system && s.system.m < 1) || (s.stage && s.stage.m < 1) ? 4 : 1;   // a move: judge every fourth segment
         let stale = seen.step !== step || seen.rects !== s.rects || seen.w !== s.cssW || seen.h !== s.cssH
             || Math.abs(seen.R - s.ringRadius) > 1e-6 || Math.abs(seen.moonR - s.moonRingRadius) > 1e-6;
         for (let k = 0; k < this.maskProbes.length && !stale; k++) {
@@ -413,11 +416,13 @@ export class Scene {
             gl.uniform1f(p.loc('uSunLon'), s.sunLon);
             gl.uniform2fv(p.loc('uSector'), s.sunSector);
             gl.uniform1f(p.loc('uReveal'), s.fx.ring);
-            gl.uniform1f(p.loc('uGain'), 1);
+            gl.uniform1f(p.loc('uGain'), s.stage?.ringGain ?? 1);
+            gl.uniform1f(p.loc('uMoonGain'), s.stage ? s.stage.moonGain / s.stage.ringGain : 1);
             gl.uniform1f(p.loc('uSkyTick'), s.horizon?.tick ?? 0);
             gl.bindVertexArray(this.ringVao);
             gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, s.horizon || s.system ? this.ringCount - 180 : this.ringCount);   // no Moon ring there
             if (s.system) this.drawSystemLines(s, s.system, p);
+            if (s.stage) this.drawStageLines(s, s.stage, p, px);
             gl.bindVertexArray(this.empty);
         }
         {
@@ -506,6 +511,44 @@ export class Scene {
         this.gpu.end();
     }
 
+    // The Instrument's calendar arc (two pixels wide) and ticks, through the same hairline program, never faded by text.
+    private drawStageLines(s: SceneState, stage: NonNullable<SceneState['stage']>, p: Prog, px: number): void {
+        const gl = this.gl;
+        const h = (this.stageHairs ??= this.makeStageHairs());
+        if (h.from !== stage.lines) {                              // built again only when α, or the meridian, has moved
+            h.from = stage.lines;
+            gl.bindBuffer(gl.ARRAY_BUFFER, h.arcBuf);
+            gl.bufferData(gl.ARRAY_BUFFER, stage.lines.arc, gl.DYNAMIC_DRAW);
+            gl.bindBuffer(gl.ARRAY_BUFFER, h.tickBuf);
+            gl.bufferData(gl.ARRAY_BUFFER, stage.lines.ticks, gl.DYNAMIC_DRAW);
+        }
+        gl.uniform1f(p.loc('uMoonScale'), s.ringRadius);
+        gl.uniform1f(p.loc('uMoonGain'), 1);
+        gl.uniform1f(p.loc('uReveal'), 2);
+        gl.uniform1f(p.loc('uHair'), Math.max(1.5, 2.0 * px));
+        gl.uniform1f(p.loc('uGain'), stage.arcGain * stage.m);
+        gl.bindVertexArray(h.arc);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, stage.lines.arc.length / RING_FLOATS);
+        gl.uniform1f(p.loc('uHair'), Math.max(1, 1.0 * px));
+        gl.uniform1f(p.loc('uGain'), stage.tickGain * stage.m);
+        gl.bindVertexArray(h.ticks);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, stage.lines.ticks.length / RING_FLOATS);
+    }
+
+    private makeStageHairs() {
+        const gl = this.gl, S = RING_FLOATS * 4;
+        const arcBuf = gl.createBuffer()!, tickBuf = gl.createBuffer()!;
+        const ones = makeBuffer(gl, new Float32Array(512).fill(1));       // never faded: more than the arc's 360 segments
+        const vao = (buffer: WebGLBuffer) => makeVao(gl, [
+            { buffer, loc: 0, size: 3, stride: S, offset: 0, divisor: 1 },
+            { buffer, loc: 1, size: 3, stride: S, offset: 12, divisor: 1 },
+            { buffer, loc: 2, size: 4, stride: S, offset: 24, divisor: 1 },
+            { buffer, loc: 3, size: 2, stride: S, offset: 40, divisor: 1 },
+            { buffer: ones, loc: 4, size: 1, divisor: 1 },
+        ]);
+        return { arc: vao(arcBuf), ticks: vao(tickBuf), arcBuf, tickBuf, ones, from: null as NonNullable<SceneState['stage']>['lines'] | null };
+    }
+
     // System's orbits and sight lines, through the same hairline program: whole (no ignition reveal), never faded by text.
     private drawSystemLines(s: SceneState, sys: NonNullable<SceneState['system']>, p: Prog): void {
         const gl = this.gl;
@@ -518,6 +561,7 @@ export class Scene {
         gl.bindBuffer(gl.ARRAY_BUFFER, h.extraBuf);
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, sys.lines, 0, sys.lineCount * RING_FLOATS);
         gl.uniform1f(p.loc('uMoonScale'), s.ringRadius);
+        gl.uniform1f(p.loc('uMoonGain'), 1);
         gl.uniform1f(p.loc('uReveal'), 2);
         gl.uniform1f(p.loc('uGain'), sys.m);
         gl.bindVertexArray(h.orbit);
@@ -561,6 +605,7 @@ export class Scene {
     dispose(): void {
         const gl = this.gl;
         if (this.atmosphere) gl.deleteProgram(this.atmosphere.p);
+        if (this.stageHairs) { const h = this.stageHairs; gl.deleteVertexArray(h.arc); gl.deleteVertexArray(h.ticks); gl.deleteBuffer(h.arcBuf); gl.deleteBuffer(h.tickBuf); gl.deleteBuffer(h.ones); }
         if (this.hairs) { gl.deleteVertexArray(this.hairs.orbit); gl.deleteVertexArray(this.hairs.extra); gl.deleteBuffer(this.hairs.orbitBuf); gl.deleteBuffer(this.hairs.extraBuf); gl.deleteBuffer(this.hairs.ones); }
         for (const k of Object.keys(this.p) as Slot[]) gl.deleteProgram(this.p[k].p);
         for (const k of Object.keys(this.tex) as MapName[]) gl.deleteTexture(this.tex[k]);

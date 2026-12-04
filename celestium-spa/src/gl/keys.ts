@@ -7,6 +7,7 @@ export interface KeysHost {
     togglePause(): void;
     interact(): void;            // any key at all: skips the ignition and stops the auto tour
     look(key: 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown'): boolean;   // Shift + an arrow; false where there is nothing to turn
+    timeKeys(): boolean;         // false on the Instrument's dial, which shows now: only M is taken, the rest stays the page's
 }
 
 export interface Keys {
@@ -27,6 +28,7 @@ export function attachKeys(host: KeysHost): Keys {
         if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
         const t = e.target instanceof Element ? e.target : null;
         if (t?.closest(TYPING)) return;
+        if (!host.timeKeys() && e.key !== 'm' && e.key !== 'M') return;
         const inMenu = t?.closest('#sky-menu') != null;
         if (e.shiftKey && !inMenu && e.key.startsWith('Arrow') && host.look(e.key as 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown')) {
             release();                                  // an arrow already held stops turning time

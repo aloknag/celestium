@@ -39,9 +39,12 @@ import type { SpinState } from '../lib/skySpin';
 import { pickTier, TIERS } from '../lib/skyQuality';
 import type { DeviceInfo, TierSpec } from '../lib/skyQuality';
 import { sectorLabels } from '../lib/skyRing';
+import { gapDeg, stageFraming, stageMarks, stagePose, STAGE_MS } from './stage';
+import type { Stage } from './stage';
+import { StageLabels } from './stageLabels';
 import type { GlFrame, SkyRenderer } from '../lib/skyRenderer';
 import { mat3Apply, mat3Transpose, normalize } from '../lib/vec';
-import type { Vec3 } from '../lib/vec';
+import type { Mat3, Vec3 } from '../lib/vec';
 import { fetchBitmap, fetchManifest, fetchStars, MAP_NAMES } from './assets';
 import type { MapName } from './assets';
 import { createContext, reenableExtensions, watchContext } from './core/context';
@@ -80,6 +83,7 @@ export interface GlHandle extends SkyRenderer {
     now(): void;                             // N: ease back to the live sky, whatever was turned or paused
     frame(): FrameMode;                      // which frame the camera is heading for
     setFrame(f: FrameMode): void;
+    setStage(stage: Stage | null): void;     // the Instrument (/cosmos): hold the sky now on its dial, or give the view back
     // What the Menu shows: its settings (Earth, Auto tour) live and remembered, and whether time is paused.
     readonly getUi: () => GlUiState;
     setSetting<K extends keyof GlSettings>(key: K, value: GlSettings[K]): void;
@@ -106,6 +110,7 @@ const SYSTEM_MOVE_MS = 1500;                     // the move to the Sun's side a
 const SYSTEM_KEY_X = 144;                        // an arrow in System: a day a tap, up to ten weeks a second
 const SYSTEM_SCRUB_MS = 730 * 86400e3;           // and a drag along the orbit reaches two years either way
 const YEAR_MS = 365.256 * 86400e3;
+const STAGE_ARIA = 'The sky now, from above the ecliptic with the vernal equinox at the top: the Earth at the centre, the Moon around it, the Sun on the ring beside the calendar arc, the constellations outside.';
 const SYSTEM_ARIA = 'The sky seen from the Sun: the planets on their orbits, not to scale, inside the zodiac. Drag the Earth along its orbit to turn time, drag elsewhere to tilt and turn, tap the Earth to come back. Left and Right arrows turn time, N returns to now, Space pauses, M opens the menu.';
 const smoother = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * t * (t * (t * 6 - 15) + 10); };
 const rounded = (per: number) => (x: number) => Math.round(x * per) / per;     // the published geometry's precision
@@ -170,6 +175,10 @@ class Renderer implements GlHandle {
     private systemFrame: SystemFrame | null = null;
     private rate = 1;                                                 // model time per real time: about 1 at NOW
     private namesGone = false;                                        // the move into or out of System has faded the names out
+    // The Instrument's dial: what the layer asked for, wanted or leaving, how far the move has gone (0..1), and what to give back.
+    private stage: { spec: Stage; on: boolean; m: number; back: FrameMode; look: { to: Look; looked: boolean }; orrery: { yaw: number | null; pitch: number | null; focus: PlanetName | null; back: FrameMode } } | null = null;
+    private stageLabels: StageLabels | null = null;
+    private marks: { key: string; arc: Float32Array<ArrayBuffer>; ticks: Float32Array<ArrayBuffer> } | null = null;
     private readonly layer = new PlanetLayer();                       // the planets on the screen: the discs, their names, the published geometry
     private sunScreen = { x: -1e4, y: -1e4, glow: 0 };                // the Sun's glow on screen (CSS px): the planets' markers keep off it
     private fitKey = '';
@@ -222,7 +231,7 @@ class Renderer implements GlHandle {
         const play = shouldPlayIntro({ reduced: window.matchMedia('(prefers-reduced-motion: reduce)').matches, seenBefore: readIgnited(storage), mode });
         this.intro = { state: play ? 'wait' : 'done', start: 0, skippedAt: null };
         for (const t of TOUCH_EVENTS) window.addEventListener(t, this.onTouch, { passive: true });
-        this.keys = attachKeys({ now: () => this.now(), togglePause: () => this.togglePause(), interact: () => this.interact(), look: key => this.keyTurn(key) });
+        this.keys = attachKeys({ now: () => this.now(), togglePause: () => this.togglePause(), interact: () => this.interact(), look: key => this.keyTurn(key), timeKeys: () => !this.stage?.on });
         this.detachInput = attachInput(o.canvas, {
             pick: (x, y) => this.pick(x, y),
             grab: (x, y) => {
@@ -348,7 +357,7 @@ class Renderer implements GlHandle {
         const two = this.o.host.querySelector('canvas[role="img"]:not([data-sky="gl"])');
         if (gpu) {
             c.setAttribute('role', 'img');
-            c.setAttribute('aria-label', this.system.on ? SYSTEM_ARIA : this.sky.on ? SKY_ARIA : EARTH_ARIA);
+            c.setAttribute('aria-label', this.stage?.on ? STAGE_ARIA : this.system.on ? SYSTEM_ARIA : this.sky.on ? SKY_ARIA : EARTH_ARIA);
             c.removeAttribute('aria-hidden');
             two?.setAttribute('aria-hidden', 'true');
         } else {
@@ -365,6 +374,7 @@ class Renderer implements GlHandle {
         if (dtMs > 0 && this.lastModelMs > 0) this.rate = Math.abs(modelMs - this.lastModelMs) / dtMs;
         this.lastModelMs = modelMs;
         const dir = this.keys.dir();
+        if (this.stage?.on) return 0;
         if (dir !== 0 || this.keyHold.dir !== 0) {
             const r = stepKeyHold(this.keyHold, dir, dtMs);
             this.keyHold = r.hold;
@@ -503,6 +513,86 @@ class Renderer implements GlHandle {
         return this.system.on ? 'system' : this.sky.on ? 'mysky' : this.earthFrame();
     }
 
+    // The Instrument's dial: remember the view, then hold the sky now, from above, on the layer's ring; null gives it back.
+    setStage(spec: Stage | null): void {
+        const held = this.stage;
+        if (spec === null) {
+            if (!held?.on) return;
+            held.on = false;
+            if (held.back === 'system' || held.back === 'mysky') {
+                this.setFrame(held.back);
+                if (held.back === 'mysky') { this.look = this.lookTo = held.look.to; this.looked = held.look.looked; }
+                else Object.assign(this.system, held.orrery);
+            }
+            if (this.revealed) this.nameCanvases(true);
+            return;
+        }
+        if (held?.on) { held.spec = spec; return; }
+        if (!this.revealed) this.intro = { state: 'done', start: 0, skippedAt: null };     // a direct load: no ignition, no title card
+        this.paused = null; this.scrub = initialScrub(); this.hl = null;                   // the stage shows now
+        const back = held?.back ?? this.frame();
+        const look = held?.look ?? { to: this.lookTo, looked: this.looked };
+        const orrery = held?.orrery ?? { yaw: this.system.yaw, pitch: this.system.pitch, focus: this.system.focus, back: this.system.back };
+        const fromSky = this.sky.mix > 0;
+        this.setSystem(false);
+        this.setSky(false);
+        // Before the first picture it is simply there; from My Sky the switch happens in the dark of that view's own dip.
+        this.stage = { spec, on: true, m: !this.revealed || fromSky ? 1 : held?.m ?? 0, back, look, orrery };
+        if (this.revealed) this.nameCanvases(true);
+        this.syncUi();
+    }
+
+    private stepStage(dtMs: number, reduced: boolean): void {
+        const st = this.stage;
+        if (!st) return;
+        const goal = st.on ? 1 : 0;
+        if (this.sky.on && !st.on) { if (this.sky.mix >= 0.5) st.m = 0; }                 // back to My Sky: hold the stage until the dark
+        else if (st.m !== goal) st.m = reduced ? goal : clamp(st.m + (goal > st.m ? 1 : -1) * Math.min(dtMs, 50) / STAGE_MS, 0, 1);
+        if (!st.on && st.m === 0) { this.stage = null; this.stageLabels?.hide(); }
+    }
+
+    // What the hairlines, bodies and names do on the stage, all of it blended in by how far the move has gone (m, eased).
+    private stageFocus(m: number): { ring: number; moon: number; arc: number; ticks: number; names: number; moonName: number } {
+        const f = this.stage?.spec.focus ?? null;
+        const to = (kept: boolean, dim: number) => 1 + ((kept ? 1 : dim) - 1) * m;
+        return {
+            ring: to(f === null || f === 'aeon' || f === 'epoch', f === 'alpha' ? 0.6 : 0.3),
+            moon: to(f === null || f === 'lambda', 0.3),
+            arc: to(f === null || f === 'alpha', 0.25),
+            ticks: to(f === null || f === 'alpha' || f === 'aeon' || f === 'epoch', 0.3),
+            names: to(f === null || f === 'aeon' || f === 'epoch', f === 'alpha' ? 0.7 : 0.35),
+            moonName: to(f === null || f === 'lambda', 0.35),
+        };
+    }
+
+    // The arc and ticks for this instant: built again only when α, or the meridian when ρ is focused, has moved.
+    private stageLines(earth: Mat3): { arc: Float32Array<ArrayBuffer>; ticks: Float32Array<ArrayBuffer> } {
+        const spec = this.stage!.spec;
+        let meridian: number | null = null;
+        if (spec.focus === 'rho') {
+            const p = mat3Apply(earth, geoToEarthFixed(spec.pin?.lat ?? this.observer.lat, spec.pin?.lon ?? this.observer.lon));
+            meridian = norm360((Math.atan2(p[1], p[0]) * 180) / Math.PI);
+        }
+        const key = `${spec.arc?.toFixed(3)}|${meridian?.toFixed(1)}`;
+        if (this.marks?.key !== key) this.marks = { key, ...stageMarks(spec.arc, meridian) };
+        return this.marks;
+    }
+
+    // VE SS AE WS just inside the ring and, by the Sun, how far the calendar is from it.
+    private drawStageLabels(s: SceneState, sunLon: number, opacity: number): void {
+        if (!this.stage || !s.stage) return;
+        const R = s.ringRadius, o = project(s.vp, [0, 0, 0], this.cssW, this.cssH);
+        const spot = (lon: number, inset: number) => {
+            const a = (lon * Math.PI) / 180, p = project(s.vp, [R * Math.cos(a), R * Math.sin(a), 0], this.cssW, this.cssH);
+            const len = Math.hypot(p.x - o.x, p.y - o.y) || 1, d = len * inset;      // inset: a share of the ring, as the flat dial has it
+            return { x: p.x - ((p.x - o.x) / len) * d, y: p.y - ((p.y - o.y) / len) * d };
+        };
+        const arc = this.stage.spec.arc, gap = gapDeg(arc, sunLon);
+        const items = ['VE', 'SS', 'AE', 'WS'].map((text, i) => ({ text, ...spot(i * 90, 0.09), strength: 1 }));
+        if (gap !== null && Math.abs(gap) >= 0.05) items.push({ text: `${gap > 0 ? '+' : '−'}${Math.abs(gap).toFixed(1)}°`, ...spot(sunLon + gap / 2, 0.2), strength: 2 });
+        (this.stageLabels ??= new StageLabels(this.o.host)).update(items, opacity * s.stage.arcGain);
+    }
+
     setFrame(f: FrameMode): void {
         this.setSystem(f === 'system');
         this.setSky(f === 'mysky');
@@ -614,8 +704,9 @@ class Renderer implements GlHandle {
             this.headingMirror = this.settings.mirror;
         }
 
+        const st = this.stage, sm = st ? smoother(st.m) : 0;     // the Instrument's dial
         const swing = sway(frame.tSec, frame.reduced);
-        const calm = 1 - dialWeight(this.cam.pitch);              // the Dial is a flat face: it does not breathe
+        const calm = (1 - dialWeight(this.cam.pitch)) * (1 - sm); // the Dial is a flat face, and so is the stage: they do not breathe
         const pitch = clamp(this.cam.pitch + swing.pitchDeg * calm, PITCH_MIN_DEG, PITCH_DIAL_DEG);
         const poseIn = {
             yawSwayDeg: swing.yawDeg * calm,
@@ -625,7 +716,7 @@ class Renderer implements GlHandle {
             userLonDeg: this.observer.lon,
             standOffsetDeg: this.swing.value,
         };
-        const pose = cameraPose({ ...poseIn, pitchDeg: pitch });
+        const pose = stagePose(cameraPose({ ...poseIn, pitchDeg: pitch }), sm);
         // One Earth size in every pose: the framing is the Float one for this tilt, fitted for the top of the sway (so it
         // neither zooms with the breathing nor pumps as Stand's Earth-fixed camera tips the ring through the day).
         // Where the ring, tilted and rolled, then reaches the screen edge or the text, the hairline fades there
@@ -640,8 +731,10 @@ class Renderer implements GlHandle {
             this.fit.ppu += (want.ppu - this.fit.ppu) * ease;
             this.fit.cy += (want.cy - this.fit.cy) * ease;
         }
-        const f = framingAt(w, h, fitPitch, this.fit.ppu, this.fit.cy);
+        const fitted = framingAt(w, h, fitPitch, this.fit.ppu, this.fit.cy);
+        const f = st ? stageFraming(fitted, st.spec.ring, w, h, sm) : fitted;
         const view = buildView(f, pose, w, h, this.settings.mirror);
+        const rects = st?.on ? st.spec.rects : this.rects;
         const R = f.ringRadius;
         const sunPos: Vec3 = [sunDir[0] * R, sunDir[1] * R, sunDir[2] * R];
         const moonPos: Vec3 = [moonDir[0] * f.moonRingRadius, moonDir[1] * f.moonRingRadius, moonDir[2] * f.moonRingRadius];
@@ -649,13 +742,13 @@ class Renderer implements GlHandle {
 
         // The Sun passes in front of the text in some frames (Stand, at the user's noon): its glow gives way.
         const sun = project(view.vp, sunPos, w, h);
-        this.sunDim = glareDim(distanceToRects(sun.x, sun.y, this.rects), SUN_GLOW * f.ppu);
+        this.sunDim = glareDim(distanceToRects(sun.x, sun.y, rects), SUN_GLOW * f.ppu);
         this.sunScreen = { x: sun.x, y: sun.y, glow: SUN_GLOW * f.ppu };
 
         // The wanderers: on the ring at their true longitude, projected like the Sun. A highlight from the Menu runs its few seconds here.
         const earthAt = project(view.vp, [0, 0, 0], w, h);
         this.layer.update(this.astro.planets(frame.date), {
-            vp: view.vp, eye: view.eye, dist: view.dist, R, w, h, rects: this.rects,
+            vp: view.vp, eye: view.eye, dist: view.dist, R, w, h, rects,
             earth: { x: earthAt.x, y: earthAt.y, r: (h / 2) / (view.dist * Math.tan((view.fovYDeg * Math.PI) / 360)) },
             sun: { x: sun.x, y: sun.y, glow: SUN_GLOW * f.ppu },
             reveal: parts.ring,
@@ -666,20 +759,21 @@ class Renderer implements GlHandle {
             ...view,
             cssW: w, cssH: h, cx: f.cx, cy: f.cy, rz: f.rz,
             sunDir, sunPos, earthRot: eo.matrix,
-            youEF: geoToEarthFixed(this.observer.lat, this.observer.lon),
+            youEF: st?.on && st.spec.pin ? geoToEarthFixed(st.spec.pin.lat, st.spec.pin.lon) : geoToEarthFixed(this.observer.lat, this.observer.lon),
             moonPos, moonRot: moon.matrix, moonRadius: MOON_EARTH_RATIO, earthshine: moon.earthshine,
             skyRot: this.astro.skyRot(frame.date), sceneToGal,
             ringRadius: R, moonRingRadius: f.moonRingRadius, sunLon: frame.sky.sunLon, sunSector: sectorAt(frame.sky.sunLon),
-            planets: this.layer.draws,
+            planets: sm >= 1 ? [] : sm > 0 ? this.layer.draws.map(d => ({ ...d, gain: d.gain * (1 - sm) })) : this.layer.draws,
             timeSec: frame.reduced ? 0 : frame.tSec, cloudSpin: frame.reduced ? 0 : frame.tSec * 1.5e-4,
             twinkle: !frame.reduced,
             fx: { sun: this.sunDim * parts.sun, ring: parts.ring, moon: parts.moon, stars: parts.stars, milkyWay: parts.milkyWay, earth: parts.earth, lights: parts.lights, atmosphere: parts.atmosphere },
             texFade: { ...this.texFade },
             faintFade: this.faintFade,
             grid: this.o.params.grid,
-            rects: this.rects,
+            rects,
             ppu: f.ppu,
             sunHalf: 1, horizon: null, system: null, dim: 1, zoom: [0.5, 0.5, 1],
+            stage: st && sm > 0 ? (({ ring, moon, arc, ticks }) => ({ lines: this.stageLines(eo.matrix), m: st.m, ringGain: ring, moonGain: moon, arcGain: arc, tickGain: ticks }))(this.stageFocus(sm)) : null,
         };
     }
 
@@ -781,6 +875,7 @@ class Renderer implements GlHandle {
             ringVis: this.scene.ringVisibility().ring,
             labels: this.labels.boxes().map(l => ({ n: l.name, x: r1(l.cx), y: r1(l.cy), w: r1(l.w), h: r1(l.h), v: l.visible ? 1 : 0, ...(l.o !== undefined ? { o: r2(l.o) } : {}) })),   // o: the opacity drawn, for the planets' names
             ...(f ? this.skyBodies(f) : o ? this.systemBodies(s, o) : this.earthBodies(s)),
+            ...(this.stage ? { stage: { on: this.stage.on ? 1 : 0, m: r2(this.stage.m), arc: this.stage.spec.arc, focus: this.stage.spec.focus, marks: this.stageLabels?.boxes() ?? [] } } : {}),
         });
     }
 
@@ -865,9 +960,11 @@ class Renderer implements GlHandle {
             this.system.m = frame.reduced ? toSun : clamp(this.system.m + (toSun > this.system.m ? step : -step), 0, 1);
         }
 
+        this.stepStage(frame.dtMs, frame.reduced);
+
         // The auto tour: nobody has touched it for a while, so it moves to the next view (and stops at once on any input).
         const tour = stepTour(this.tour, {
-            enabled: this.settings.tour && this.system.m === 0, reduced: frame.reduced, hidden: document.hidden, menuOpen: document.getElementById('sky-menu') !== null,
+            enabled: this.settings.tour && this.system.m === 0 && !this.stage?.on, reduced: frame.reduced, hidden: document.hidden, menuOpen: document.getElementById('sky-menu') !== null,
             timeAway: this.paused !== null || this.scrub.dragging || isScrubbed(this.scrub), ready: this.revealed && this.intro.state === 'done',
             touched: this.touched, frame: this.frame(),
         }, frame.dtMs, this.o.params.tourMs ? { idleMs: this.o.params.tourMs[0], dwellMs: this.o.params.tourMs[1] } : undefined);
@@ -905,15 +1002,21 @@ class Renderer implements GlHandle {
             const o = this.systemFrame;
             this.labels.update({ ...common, rects: o.labelRects, planets: o.views, sun: { x: o.sun.x, y: o.sun.y, glow: (o.sun.r / 0.075) * 0.5 } });
         } else {
+            if (s.stage) this.drawStageLabels(s, frame.sky.sunLon, s.dim * smoother(s.stage.m));
+            else this.stageLabels?.hide();
+            const marks = s.stage ? (this.stageLabels?.boxes() ?? []).map(b => ({ x0: b.x - b.w / 2, y0: b.y - b.h / 2, x1: b.x + b.w / 2, y1: b.y + b.h / 2 })) : [];
             const body = this.bodyScreen(s);
+            const staged = s.stage ? this.stageFocus(smoother(s.stage.m)) : null;
             this.labels.update({
-                ...common, rects: this.rects,
+                ...common, rects: marks.length ? [...s.rects, ...marks] : s.rects,
                 moon: { x: body.moon.x, y: body.moon.y, r: body.moon.r, earth: body.earth, hidden: body.moon.hidden, glyph: moonGlyph(frame.sky.elong, this.observer.lat) },
-                planets: this.layer.views,
+                planets: staged ? [] : this.layer.views,
                 sun: this.sunScreen,
+                ...(staged ? { gains: { names: staged.names, moon: staged.moonName } } : {}),
                 ...(ig ? { progress: (i: number, n: number) => labelProgress(ig.t, i, n) } : {}),
             });
         }
+        if (!s.stage) this.stageLabels?.hide();
         const o = m > 0 ? this.systemFrame : null;
         const narrow = this.cssW < 768 || this.cssH < 480;           // no rhythm controls there
         if (o) this.labels.setNote(systemNote(o.earthLon, o.earthAu, !frame.frozen && this.paused === null && this.rate < 5, narrow, o.sight !== null), s.dim * smoother(m));
@@ -949,6 +1052,7 @@ class Renderer implements GlHandle {
         this.nameCanvases(false);
         this.unmountPerf?.();
         this.labels.dispose();
+        this.stageLabels?.dispose();
         if (!this.lost) this.scene.dispose();
         delete this.o.canvas.dataset.glReady;
     }
