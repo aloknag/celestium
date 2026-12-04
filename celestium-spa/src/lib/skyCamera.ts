@@ -45,7 +45,7 @@ export function orbit(pitchRad: number, yawRad: number): CameraPose {
     return { eyeDir: [cp * cy, cp * sy, sp], up: [-sp * cy, -sp * sy, cp] };
 }
 
-function slerp(a: Vec3, b: Vec3, t: number): Vec3 {
+export function slerp(a: Vec3, b: Vec3, t: number): Vec3 {
     if (t <= 0) return a;
     if (t >= 1) return b;
     const omega = Math.acos(Math.min(1, Math.max(-1, dot(a, b))));
