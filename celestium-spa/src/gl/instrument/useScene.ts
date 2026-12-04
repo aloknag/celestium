@@ -1,0 +1,57 @@
+// The Instrument's side of the sky it lies over: what it asks for (the stage), and what it reads back.
+import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
+import type { RefObject } from 'react';
+
+import type { SceneLink } from '../../pages/Landing';
+import { parseGlParams } from '../../lib/glParams';
+import { readSettings, resolveSettings } from '../../lib/glSettings';
+import type { Place } from '../../lib/skyMySky';
+import { DIAL_RING } from './model';
+import type { SymbolKey } from './model';
+
+const noop = () => {};
+const storage = () => { try { return window.localStorage; } catch { return null; } };
+
+// The Earth setting and the pin as the GPU sky has them; before it is up, the setting comes from the URL or storage,
+// as the renderer will read it.
+export function useSkySettings({ gl, up }: SceneLink): { mirrored: boolean; place: Place | null } {
+    const [stored] = useState(() => resolveSettings(parseGlParams(window.location.search), readSettings(storage())).mirror);
+    const subscribe = useCallback((changed: () => void) => (up ? gl.current?.subscribe(changed) ?? noop : noop), [gl, up]);
+    const mirrored = useSyncExternalStore(subscribe, () => (up ? gl.current?.getUi().mirror ?? stored : stored));
+    const place = useSyncExternalStore(subscribe, () => (up ? gl.current?.getUi().place ?? null : null));
+    return { mirrored, place };
+}
+
+// Asks the sky to hold on the layer's dial: the ring where the flat dial has it, giving way to the layer's text
+// (the [data-clear] blocks). Asked again whenever those move; given back when the layer goes.
+export function useStage(
+    stage: SceneLink['stage'], page: RefObject<HTMLElement | null>, dial: RefObject<HTMLElement | null>,
+    { arc, focus, latitude, longitude, layout }: { arc: number | null; focus: SymbolKey | null; latitude: number | null; longitude: number | null; layout: string },
+): void {
+    useLayoutEffect(() => {
+        const root = page.current, box = dial.current;
+        if (!root || !box) return;
+        const publish = () => {
+            const r = box.getBoundingClientRect();
+            stage({
+                ring: { cx: r.left + r.width / 2, cy: r.top + r.height / 2, r: (Math.min(r.width, r.height) * DIAL_RING) / 600 },
+                rects: [...root.querySelectorAll('[data-clear]')].map(el => el.getBoundingClientRect())
+                    .filter(c => c.width > 0 && c.height > 0)
+                    .map(c => ({ x0: c.left, y0: c.top, x1: c.right, y1: c.bottom })),
+                arc, focus,
+                pin: latitude === null || longitude === null ? null : { lat: latitude, lon: longitude },
+            });
+        };
+        const observer = new ResizeObserver(publish);
+        observer.observe(box);
+        root.querySelectorAll('[data-clear]').forEach(el => observer.observe(el));
+        window.addEventListener('resize', publish);
+        publish();
+        return () => {
+            observer.disconnect();
+            window.removeEventListener('resize', publish);
+        };
+    }, [stage, page, dial, arc, focus, latitude, longitude, layout]);
+
+    useEffect(() => () => stage(null), [stage]);
+}

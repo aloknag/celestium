@@ -6,6 +6,7 @@ import { motion } from 'framer-motion';
 
 import { useCosmicEvent } from '../../hooks/useCosmicEvent';
 import { constellationAtLongitude } from '../../lib/sky';
+import type { Place } from '../../lib/skyMySky';
 import { coordinateWords, eventWords, locationWords, moonLitPath, phaseHint, sectorName, sunGap, tideWords } from './model';
 import type { Mode } from './model';
 import { FOCUS, LINK, RULE } from './style';
@@ -74,15 +75,22 @@ interface ObserverProps extends SectionProps {
     loading: boolean;
     error: string | null;
     permission: 'prompt' | 'granted' | 'denied';
+    place: Place | null;                       // whose location the pin on the sky shows, when the sky is up
     onSelectMode: (mode: Mode) => void;
     onLocate: () => void;
     onManual: (latitude: number, longitude: number) => void;
 }
 
+const PIN_WORDS: Record<Place, string> = {
+    default: 'The pin on the sky is Paris, the default.',
+    pin: 'The pin on the sky comes from the link.',
+    mine: 'The pin on the sky is where you are.',
+};
+
 const MODES: ReadonlyArray<{ mode: Mode; text: string }> = [{ mode: 'STANDARD', text: 'Civil' }, { mode: 'TRUE_SOLAR', text: 'True solar' }];
 
 export const ObserverPanel = memo(function ObserverPanel({
-    mode, latitude, longitude, loading, error, permission, onSelectMode, onLocate, onManual, ...section
+    mode, latitude, longitude, loading, error, permission, place, onSelectMode, onLocate, onManual, ...section
 }: ObserverProps) {
     const [byHand, setByHand] = useState(false);
     const [typed, setTyped] = useState({ lat: '', lon: '' });
@@ -125,6 +133,9 @@ export const ObserverPanel = memo(function ObserverPanel({
             <p role="status" data-value="location" className="m-0 mt-2 text-[13px] italic leading-[1.55] text-night-dim">
                 {locationWords(mode, { latitude, loading, error, permission })}
             </p>
+            {latitude === null && place !== null && (
+                <p data-value="pin" className="m-0 text-[13px] leading-[1.55] text-night-dim">{PIN_WORDS[place]}</p>
+            )}
 
             {mode === 'TRUE_SOLAR' && (byHand ? (
                 <form className="mt-2" onSubmit={e => { e.preventDefault(); confirm(); }}>

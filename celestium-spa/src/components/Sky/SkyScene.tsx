@@ -12,6 +12,7 @@ import { buildStarfield, starCount } from '../../lib/starfield';
 import type { Starfield } from '../../lib/starfield';
 import { parseGlParams } from '../../lib/glParams';
 import type { GlHandle } from '../../gl';
+import type { Stage } from '../../gl/stage';
 import type { MutableRefObject } from 'react';
 
 interface SkySceneProps {
@@ -19,6 +20,9 @@ interface SkySceneProps {
     reduced: boolean;
     onSnapshot: (s: SkySnapshot) => void;
     glControl?: MutableRefObject<GlHandle | null>;   // the frame chips talk to the GPU landing through this
+    instrument?: boolean;                            // the Instrument lies over the sky: now only, no 2D sky, no snapshots
+    stageRef?: MutableRefObject<Stage | null>;       // what the Instrument asked the GPU sky for
+    onGl?: (up: boolean) => void;                    // the GPU sky became the picture, or gave up
 }
 
 const SEED = 1;
@@ -33,18 +37,20 @@ const smooth = (t: number) => t * t * (3 - 2 * t);
 
 // Owns the canvas, its sizing, the model clock and the single rAF loop. The loop
 // never touches React state: the overlay gets a throttled snapshot instead.
-export function SkyScene({ mode, reduced, onSnapshot, glControl }: SkySceneProps): ReactElement {
+export function SkyScene({ mode, reduced, onSnapshot, glControl, instrument = false, stageRef, onGl }: SkySceneProps): ReactElement {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const glCanvasRef = useRef<HTMLCanvasElement>(null);
     const glParams = useMemo(() => parseGlParams(window.location.search), []);
     const modeRef = useRef(mode);
     const reducedRef = useRef(reduced);
     const snapRef = useRef(onSnapshot);
+    const instrumentRef = useRef(instrument);
     const fullField = useMemo(() => buildStarfield(SEED, starCount(MAX_VIEW.w, MAX_VIEW.h)), []);
 
     useEffect(() => { modeRef.current = mode; }, [mode]);
     useEffect(() => { reducedRef.current = reduced; }, [reduced]);
     useEffect(() => { snapRef.current = onSnapshot; }, [onSnapshot]);
+    useEffect(() => { instrumentRef.current = instrument; }, [instrument]);
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -67,6 +73,7 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl }: SkySceneProps
             gl?.dispose();
             gl = null;
             if (glControl) glControl.current = null;
+            onGl?.(false);
             console.info(`Sky: GPU renderer off (${reason}), using Canvas 2D`);
         };
         const startGl = async () => {
@@ -86,6 +93,7 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl }: SkySceneProps
                 gl = handle;
                 if (glControl) glControl.current = handle;
                 gl.resize(w, h, window.devicePixelRatio || 1);
+                if (stageRef?.current) gl.setStage(stageRef.current);
             } catch (e) {
                 console.warn('Sky: GPU renderer failed to load', e);
                 fallback('import-failed');
@@ -131,8 +139,9 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl }: SkySceneProps
         const frame = (ts: number) => {
             const dtMs = ts - last;
             last = ts;
-            const m = modeRef.current;
-            modelMs = stepModelTime(modelMs, dtMs, m, fixedMs ?? Date.now());
+            const staged = instrumentRef.current;                  // the Instrument shows now, like its numbers
+            const m = staged ? 'now' : modeRef.current;
+            modelMs = stepModelTime(modelMs, dtMs, m, staged ? Date.now() : fixedMs ?? Date.now());
             const scrubMs = gl?.step(dtMs, modelMs) ?? 0;        // the user's turn of time (or a pause), on top of the one clock
             const date = new Date(modelMs + scrubMs);
             const sky = glState === 'on' ? skyOnGpu(date) : skyAt(date);
@@ -165,7 +174,16 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl }: SkySceneProps
                 showYou: !frozen,
                 twinkleT: reducedRef.current ? 0 : ts / 1000,
             };
-            if (glState !== 'on') {
+            // Under the Instrument its own flat dial is the picture until the GPU's is up: no 2D sky, and no dip.
+            const hidden = staged ? 'hidden' : '';
+            if (canvas.style.visibility !== hidden) canvas.style.visibility = hidden;
+            if (staged && glState === 'dip' && stageRef?.current) {
+                glState = 'on';
+                if (glCanvas) glCanvas.style.opacity = '1';
+                gl?.reveal();
+                onGl?.(true);
+            }
+            if (!staged && glState !== 'on') {
                 const dip = glState === 'dip' ? (reducedRef.current ? 1 : Math.min(1, (ts - dipAt) / DIP_MS)) : 0;
                 const fade = glState === 'dip' ? 1 - dip * (2 - dip) : undefined;
                 drawSky(ctx, { w, h }, { ...lastDraw, ...layout, starfield: field, ...(fade === undefined ? {} : { fade }) });
@@ -173,12 +191,13 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl }: SkySceneProps
                     glState = 'on';
                     if (glCanvas) glCanvas.style.opacity = '1';
                     gl?.reveal();
+                    onGl?.(true);
                 }
             }
             gl?.draw({ date, frozen, sky, tSec: ts / 1000, dtMs, reduced: reducedRef.current });
             if (glState === 'loading' && !glStarted) { glStarted = true; setTimeout(startGl, 0); } // after the first paint
 
-            if (ts - lastSnap >= SNAPSHOT_MS) {
+            if (!staged && ts - lastSnap >= SNAPSHOT_MS) {
                 lastSnap = ts;
                 const paused = gl?.isPaused() ?? false;
                 const simulated = (fixedMs !== null && !glParams.capture) || paused || (gl?.isScrubbed() ?? false);
@@ -196,7 +215,7 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl }: SkySceneProps
             gl = null;
             if (glControl) glControl.current = null;
         };
-    }, [fullField, glParams, glControl]);
+    }, [fullField, glParams, glControl, stageRef, onGl]);
 
     return (
         <>

@@ -21,10 +21,11 @@ interface Props {
     lambda: string;
     rho: string;
     focus: SymbolKey | null;
+    onSky: boolean;          // the sky is the picture: say where things are on it
     onSelect: (key: SymbolKey | null) => void;
 }
 
-export const CoordinateLine = memo(function CoordinateLine({ aeon, epoch, alpha, arc, lambda, rho, focus, onSelect }: Props): ReactElement {
+export const CoordinateLine = memo(function CoordinateLine({ aeon, epoch, alpha, arc, lambda, rho, focus, onSky, onSelect }: Props): ReactElement {
     const rootRef = useRef<HTMLDivElement>(null);
 
     // A press anywhere else closes the card (iOS does not focus a button on tap, so blur alone would not).
@@ -49,10 +50,11 @@ export const CoordinateLine = memo(function CoordinateLine({ aeon, epoch, alpha,
         aeon, epoch, alpha: arc === null ? 'NULL' : `${arc}°`, lambda: `${lambda} of 29`, rho: `${rho}°`,
     };
     const open = SYMBOLS.find(s => s.key === focus);
+    const place = (s: (typeof SYMBOLS)[number]) => (onSky && s.onSky) || s.where;
 
     return (
         <div ref={rootRef} data-coordinate role="group" aria-label="Coordinate" className="relative shrink-0">
-            <div className="flex items-start justify-center gap-[0.32em] whitespace-nowrap font-sky-mono text-[clamp(13px,4.3vw,34px)] tabular-nums leading-none">
+            <div className="flex items-start justify-center gap-[0.32em] whitespace-nowrap font-sky-mono text-[clamp(13px,min(4.3vw,5.2vh),34px)] tabular-nums leading-none">
                 {SYMBOLS.map(s => (
                     <div key={s.key} className="contents">
                         <button
@@ -79,7 +81,7 @@ export const CoordinateLine = memo(function CoordinateLine({ aeon, epoch, alpha,
                 ))}
             </div>
 
-            {SYMBOLS.map(s => <span key={s.key} id={`symbol-${s.key}`} className="sr-only">{s.definition} {s.where}</span>)}
+            {SYMBOLS.map(s => <span key={s.key} id={`symbol-${s.key}`} className="sr-only">{s.definition} {place(s)}</span>)}
 
             {open && (
                 <div
@@ -90,7 +92,7 @@ export const CoordinateLine = memo(function CoordinateLine({ aeon, epoch, alpha,
                     <p className="m-0 text-[17px] text-night-text"><span className="italic text-night-sun">{open.glyph}</span> {open.name}</p>
                     <p className="m-0 mt-1 font-sky-mono text-[14px] tabular-nums text-night-text">{live[open.key]}</p>
                     <p className="m-0 mt-2 text-[14px] leading-[1.55] text-night-dim">{open.definition}</p>
-                    <p className="m-0 mt-1.5 text-[14px] italic leading-[1.55] text-night-dim">{open.where}</p>
+                    <p className="m-0 mt-1.5 text-[14px] italic leading-[1.55] text-night-dim">{place(open)}</p>
                 </div>
             )}
         </div>

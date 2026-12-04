@@ -1,7 +1,7 @@
-// The Instrument (/cosmos?gl=1): the old HUD's numbers, from the same hooks, as annotations around a dial.
-// The day's turn (ρ) changes several times a second: only the coordinate line and the dial's hand take it, and every
-// other part is memoized on plain values.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+// The Instrument (/cosmos?gl=1): the old HUD's numbers, from the same hooks, as annotations over the sky held on its dial
+// (or over the flat dial while the sky loads, and where it cannot run). The day's turn (ρ) changes several times a
+// second: only the coordinate line and the dial's hand take it, and every other part is memoized on plain values.
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReactElement } from 'react';
 import { MotionConfig, motion, useReducedMotion } from 'framer-motion';
 import { Link, useLocation } from 'react-router-dom';
@@ -9,6 +9,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { useCelestium } from '../../hooks/useCelestium';
 import { useConstellation } from '../../hooks/useConstellation';
 import { skyAt } from '../../lib/sky';
+import type { SceneLink } from '../../pages/Landing';
 import { useStore } from '../../store/store';
 import { Chrome } from './Chrome';
 import { CoordinateLine } from './CoordinateLine';
@@ -17,8 +18,14 @@ import { alphaDigits, countdownWords } from './model';
 import type { Mode, SymbolKey } from './model';
 import { EventPanel, MoonPanel, ObserverPanel, SectorPanel } from './panels';
 import { LINK } from './style';
+import { useSkySettings, useStage } from './useScene';
 
+// The sky's credits belong wherever its pictures show (ESO CC BY 4.0, NASA); the GPU chunk is loaded by then.
+const GlCredits = lazy(() => import('../../gl').then(m => ({ default: m.GlCredits })));
+
+// Wide: three columns around the dial. Short and landscape: dial beside the sections. Otherwise: dial above them.
 const WIDE = '(min-width: 1024px) and (min-height: 600px)';
+const SIDE = '(orientation: landscape)';
 const COLUMN = 'flex w-[272px] shrink-0 flex-col gap-5 pt-[clamp(8px,7vh,96px)]';
 
 function useMedia(query: string): boolean {
@@ -42,14 +49,22 @@ function useTrueSun(): number {
     return lon;
 }
 
-export function InstrumentPage(): ReactElement {
+export function InstrumentPage({ scene }: { scene: SceneLink }): ReactElement {
     const { aeon, epoch, solar, lunarPhase, rotation, mode, toggleMode, geoStatus } = useCelestium();
     const sector = useConstellation(solar.arc);
     const sunLon = useTrueSun();
     const wide = useMedia(WIDE);
+    const landscape = useMedia(SIDE);
+    const layout = wide ? 'wide' : landscape ? 'side' : 'tall';
     const reduced = useReducedMotion() ?? false;
     const [focus, setFocus] = useState<SymbolKey | null>(null);
     const { search } = useLocation();
+    const { mirrored, place } = useSkySettings(scene);
+    const arc = solar.arc === null ? null : parseFloat(solar.arc);
+
+    const page = useRef<HTMLDivElement>(null);
+    const dialBox = useRef<HTMLDivElement>(null);
+    useStage(scene.stage, page, dialBox, { arc, focus, latitude: geoStatus.latitude, longitude: geoStatus.longitude, layout });
 
     // toggleMode is a new function on every render; the memoized panel gets one that stays put.
     const toggle = useRef(toggleMode);
@@ -58,19 +73,31 @@ export function InstrumentPage(): ReactElement {
         if (next !== useStore.getState().mode) toggle.current();
     }, []);
 
-    const arc = solar.arc === null ? null : parseFloat(solar.arc);
+    const credits = useMemo(() => (scene.up ? <Suspense fallback={null}><GlCredits /></Suspense> : undefined), [scene.up]);
     const section = { wide, reduced };
+    const appear = (delay: number) => ({
+        initial: reduced ? false as const : { opacity: 0 },
+        animate: { opacity: 1 },
+        transition: { duration: reduced ? 0 : 0.9, delay: reduced ? 0 : delay },
+    });
+
+    // The flat dial gives way to the sky once the sky is up, and comes back if it fails.
     const dial = (
-        <FlatDial
-            rho={parseFloat(rotation)}
-            arc={arc}
-            sunLon={sunLon}
-            sector={sector}
-            lunar={lunarPhase}
-            countdown={solar.countdown === null ? null : countdownWords(solar.countdown.split(' ').slice(0, 2).join(' '))}
-            focus={focus}
-            large={!wide}
-        />
+        <motion.div {...appear(0.1)} className="h-full w-full">
+            <div className={`h-full w-full ${reduced ? '' : 'transition-[opacity,visibility] duration-700'} ${scene.up ? 'invisible opacity-0' : ''}`}>
+                <FlatDial
+                    rho={parseFloat(rotation)}
+                    arc={arc}
+                    sunLon={sunLon}
+                    sector={sector}
+                    lunar={lunarPhase}
+                    countdown={solar.countdown === null ? null : countdownWords(solar.countdown.split(' ').slice(0, 2).join(' '))}
+                    focus={focus}
+                    large={!wide}
+                    mirrored={mirrored}
+                />
+            </div>
+        </motion.div>
     );
     const sectorPanel = <SectorPanel sector={sector} season={solar.season} arc={solar.arc} sunLon={sunLon} {...section} />;
     const observerPanel = (
@@ -81,6 +108,7 @@ export function InstrumentPage(): ReactElement {
             loading={geoStatus.loading}
             error={geoStatus.error}
             permission={geoStatus.permission}
+            place={place}
             onSelectMode={selectMode}
             onLocate={geoStatus.requestLocation}
             onManual={geoStatus.setManualLocation}
@@ -89,20 +117,29 @@ export function InstrumentPage(): ReactElement {
     );
     const eventPanel = <EventPanel latitude={geoStatus.latitude} longitude={geoStatus.longitude} {...section} />;
     const moonPanel = <MoonPanel lunar={lunarPhase} {...section} />;
-    const appear = (delay: number) => ({
-        initial: reduced ? false as const : { opacity: 0 },
-        animate: { opacity: 1 },
-        transition: { duration: reduced ? 0 : 0.9, delay: reduced ? 0 : delay },
-    });
+    const manifesto = (
+        <motion.p {...appear(0.85)} data-clear={wide ? true : undefined} className={`m-0 shrink-0 text-center text-[14px] ${wide ? 'mx-auto py-4' : 'py-3'}`}>
+            <Link to={`/help${search}`} className={LINK}>The manifesto</Link>
+        </motion.p>
+    );
+    const sections = (
+        <>
+            {sectorPanel}
+            {observerPanel}
+            {eventPanel}
+            {moonPanel}
+            {manifesto}
+        </>
+    );
 
     return (
         <MotionConfig reducedMotion="user">
             <div className="gl-root">
-                <div data-instrument className={`fixed inset-0 bg-night-bg font-sky-serif text-night-text ${wide ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden'}`}>
-                    <div className={`mx-auto flex max-w-[1500px] flex-col ${wide ? 'h-full px-7' : 'min-h-full px-4'}`}>
-                        <Chrome />
+                <div ref={page} data-instrument data-layout={layout} data-sky-up={scene.up ? 1 : 0} className="absolute inset-0 z-10 overflow-hidden">
+                    <div className={`mx-auto flex h-full max-w-[1500px] flex-col ${wide ? 'px-7' : 'px-4'}`}>
+                        <Chrome extra={credits} />
 
-                        <div className={`relative z-20 ${wide ? '-mt-6' : 'mt-3'}`}>
+                        <div data-clear className={`relative z-20 shrink-0 ${wide ? '-mt-6' : 'mt-3'}`}>
                             <CoordinateLine
                                 aeon={aeon}
                                 epoch={epoch}
@@ -111,6 +148,7 @@ export function InstrumentPage(): ReactElement {
                                 lambda={lunarPhase}
                                 rho={rotation}
                                 focus={focus}
+                                onSky={scene.up}
                                 onSelect={setFocus}
                             />
                             <p data-value="status" className={`m-0 mt-1 text-center text-[14px] italic ${solar.isNull ? 'text-[#f0958a]' : 'text-night-dim'}`}>
@@ -120,37 +158,32 @@ export function InstrumentPage(): ReactElement {
                             </p>
                         </div>
 
-                        {wide ? (
-                            <div className="flex min-h-0 flex-1 items-start gap-8 py-2">
-                                <div className={COLUMN}>
-                                    {sectorPanel}
-                                    {observerPanel}
+                        {layout === 'wide' ? (
+                            <>
+                                <div className="flex min-h-0 flex-1 items-start gap-8 py-2">
+                                    <div data-clear className={COLUMN}>
+                                        {sectorPanel}
+                                        {observerPanel}
+                                    </div>
+                                    <div ref={dialBox} data-stage className="min-h-0 min-w-0 flex-1 self-stretch">{dial}</div>
+                                    <div data-clear className={COLUMN}>
+                                        {eventPanel}
+                                        {moonPanel}
+                                    </div>
                                 </div>
-                                <motion.div {...appear(0.1)} className="min-h-0 min-w-0 flex-1 self-stretch">
-                                    {dial}
-                                </motion.div>
-                                <div className={COLUMN}>
-                                    {eventPanel}
-                                    {moonPanel}
-                                </div>
+                                {manifesto}
+                            </>
+                        ) : layout === 'side' ? (
+                            <div className="flex min-h-0 flex-1 gap-4 py-2">
+                                <div ref={dialBox} data-stage className="aspect-square h-full max-w-[50%] shrink-0">{dial}</div>
+                                <div data-clear className="min-w-0 flex-1 overflow-y-auto overscroll-contain">{sections}</div>
                             </div>
                         ) : (
                             <>
-                                <motion.div {...appear(0.1)} className="mx-auto mt-3 aspect-square w-full max-w-[520px] shrink-0">
-                                    {dial}
-                                </motion.div>
-                                <div className="mx-auto mt-4 flex w-full max-w-[520px] flex-col">
-                                    {sectorPanel}
-                                    {observerPanel}
-                                    {eventPanel}
-                                    {moonPanel}
-                                </div>
+                                <div ref={dialBox} data-stage className="mt-1 h-[max(176px,min(calc(100vw-32px),calc(100dvh-368px),520px))] w-full shrink-0">{dial}</div>
+                                <div data-clear className="mx-auto mt-1 min-h-0 w-full max-w-[520px] flex-1 overflow-y-auto overscroll-contain">{sections}</div>
                             </>
                         )}
-
-                        <motion.p {...appear(0.85)} className="m-0 mt-auto shrink-0 py-4 text-center text-[14px]">
-                            <Link to={`/help${search}`} className={LINK}>The manifesto</Link>
-                        </motion.p>
                     </div>
                 </div>
             </div>

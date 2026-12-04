@@ -96,16 +96,22 @@ describe('every symbol has a name, a definition and a place', () => {
 });
 
 describe('the flat dial', () => {
-    it('puts 0° at the top and turns clockwise, like the old dial and the sky', () => {
-        expect(polar(0, 100)).toEqual({ x: 300, y: 200 });
-        expect(polar(90, 100)).toEqual({ x: 400, y: 300 });
-        expect(polar(180, 100)).toEqual({ x: 300, y: 400 });
-        expect(polar(270, 100)).toEqual({ x: 200, y: 300 });
+    it('keeps 0° at the top, counter-clockwise like the sky seen from the north', () => {
+        expect(polar(0, 100, false)).toEqual({ x: 300, y: 200 });
+        expect(polar(90, 100, false)).toEqual({ x: 200, y: 300 });
+        expect(polar(180, 100, false)).toEqual({ x: 300, y: 400 });
+        expect(polar(270, 100, false)).toEqual({ x: 400, y: 300 });
     });
 
-    it('draws an arc the long way past a half circle', () => {
-        expect(arcPath(0, 90, 100)).toBe('M 300 200 A 100 100 0 0 1 400 300');
-        expect(arcPath(0, 270, 100)).toBe('M 300 200 A 100 100 0 1 1 200 300');
+    it('runs clockwise when the Earth is mirrored, the equinox still at the top', () => {
+        expect(polar(0, 100, true)).toEqual({ x: 300, y: 200 });
+        expect(polar(90, 100, true)).toEqual({ x: 400, y: 300 });
+    });
+
+    it('draws an arc from the equinox the way the dial runs, the long way past a half circle', () => {
+        expect(arcPath(0, 90, 100, true)).toBe('M 300 200 A 100 100 0 0 1 400 300');
+        expect(arcPath(0, 90, 100, false)).toBe('M 300 200 A 100 100 0 0 0 200 300');
+        expect(arcPath(0, 270, 100, false)).toBe('M 300 200 A 100 100 0 1 0 400 300');
     });
 
     it('lights the Moon from the right while it waxes and from the left while it wanes', () => {

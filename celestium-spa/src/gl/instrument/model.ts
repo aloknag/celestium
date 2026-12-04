@@ -66,7 +66,8 @@ export function locationWords(mode: Mode, geo: Pick<GeoState, 'latitude' | 'load
 
 export type SymbolKey = 'aeon' | 'epoch' | 'alpha' | 'lambda' | 'rho';
 
-export const SYMBOLS: ReadonlyArray<{ key: SymbolKey; glyph: string; name: string; definition: string; where: string }> = [
+// where: the place on the flat dial; onSky: the place in the scene, when that differs.
+export const SYMBOLS: ReadonlyArray<{ key: SymbolKey; glyph: string; name: string; definition: string; where: string; onSky?: string }> = [
     {
         key: 'aeon', glyph: 'Σ', name: 'Aeon',
         definition: 'Precession cycles since the Moon formed. Deep time: it does not move at human scales.',
@@ -86,28 +87,32 @@ export const SYMBOLS: ReadonlyArray<{ key: SymbolKey; glyph: string; name: strin
         key: 'lambda', glyph: 'λ', name: 'Lunar phase',
         definition: 'The Moon’s phase in thirty steps: 00 is new, 15 is full.',
         where: 'The Moon at the centre.',
+        onSky: 'The Moon on its ring around the Earth.',
     },
     {
         key: 'rho', glyph: 'ρ', name: 'Rotation',
         definition: 'The day’s turn, 0° to 360°. It replaces the clock; on true solar time 180° is the Sun on your meridian.',
         where: 'The hand on the inner circle.',
+        onSky: 'Your meridian, drawn out from the Earth while ρ is chosen.',
     },
 ];
 
-// The flat dial: a 600 × 600 drawing, 0° at the top, increasing clockwise (like the old dial and the sky).
+// The flat dial: a 600 × 600 drawing, 0° (the vernal equinox) at the top. Longitudes run as the scene's Earth setting
+// has them: counter-clockwise seen from the north (physical), clockwise mirrored.
 export const DIAL_CENTRE = 300;
+export const DIAL_RING = 212;                 // the ecliptic ring's radius in that drawing: the scene's ring lands on it
 const round = (v: number) => Math.round(v * 100) / 100;
 
-export function polar(angle: number, r: number): { x: number; y: number } {
-    const a = (angle * Math.PI) / 180;
+export function polar(angle: number, r: number, mirrored: boolean): { x: number; y: number } {
+    const a = ((mirrored ? angle : -angle) * Math.PI) / 180;
     return { x: round(DIAL_CENTRE + r * Math.sin(a)), y: round(DIAL_CENTRE - r * Math.cos(a)) };
 }
 
-// The clockwise arc from one angle to another (to - from within 0..360).
-export function arcPath(from: number, to: number, r: number): string {
-    const a = polar(from, r);
-    const b = polar(Math.min(to, from + 359.99), r);
-    return `M ${a.x} ${a.y} A ${r} ${r} 0 ${to - from > 180 ? 1 : 0} 1 ${b.x} ${b.y}`;
+// The arc from one angle onwards to another (to - from within 0..360), the way the dial runs.
+export function arcPath(from: number, to: number, r: number, mirrored: boolean): string {
+    const a = polar(from, r, mirrored);
+    const b = polar(Math.min(to, from + 359.99), r, mirrored);
+    return `M ${a.x} ${a.y} A ${r} ${r} 0 ${to - from > 180 ? 1 : 0} ${mirrored ? 1 : 0} ${b.x} ${b.y}`;
 }
 
 // The lit part of a Moon of radius r at the origin, for phase index 0..29. Waxing is lit on the right (northern view);
