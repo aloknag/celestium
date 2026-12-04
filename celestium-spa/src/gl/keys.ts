@@ -28,7 +28,7 @@ export function attachKeys(host: KeysHost): Keys {
         const t = e.target instanceof Element ? e.target : null;
         if (t?.closest(TYPING)) return;
         const inMenu = t?.closest('#sky-menu') != null;
-        if (e.shiftKey && !inMenu && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') && host.look(e.key)) {
+        if (e.shiftKey && !inMenu && e.key.startsWith('Arrow') && host.look(e.key as 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown')) {
             release();                                  // an arrow already held stops turning time
             e.preventDefault();
             return;

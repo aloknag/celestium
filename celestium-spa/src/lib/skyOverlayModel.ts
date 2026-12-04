@@ -47,12 +47,9 @@ export function overlayRects(w: number, h: number): Rect[] {
 
 // My Sky's line of words, above the chips (up to two lines): the CSS in src/gl/labels.ts.
 export function mySkyNoteRect(w: number, h: number): Rect {
-    const bottom = h - (h < SPEC.shortMaxH ? 48 : w < SPEC.desktopMinW ? 142 : 68);
-    if (w < SPEC.desktopMinW) {
-        const half = Math.min(340, 0.92 * w) / 2;
-        return { x0: w / 2 - half, y0: bottom - 30, x1: w / 2 + half, y1: bottom };
-    }
-    return { x0: 28, y0: bottom - 30, x1: 28 + 340, y1: bottom };
+    const phone = w < SPEC.desktopMinW, y1 = h - (h < SPEC.shortMaxH ? 48 : phone ? 142 : 68), width = Math.min(340, 0.92 * w);
+    const x0 = phone ? (w - width) / 2 : 28;
+    return { x0, y0: y1 - 30, x1: x0 + width, y1 };
 }
 
 export const pointInRects = (x: number, y: number, rects: Rect[], margin: number): boolean =>

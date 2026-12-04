@@ -23,8 +23,8 @@ import { dragBy, grab, initialScrub, isScrubbed, pxToMs, release, SCRUB, stepScr
 import type { ScrubState } from '../lib/skyScrub';
 import { moonGlyph } from '../lib/skyMoonGlyph';
 import { HIGHLIGHT_MS, highlightLevel } from '../lib/skyPlanetLook';
-import { altAz, horizonDir } from '../lib/skyHorizon';
-import { defaultLook, dragLook, easeLook, keyLook, onGround, riseInMs, riseText, scrubSign, skyFov, skyNote, toScreen } from '../lib/skyMySky';
+import { altAz } from '../lib/skyHorizon';
+import { defaultLook, dragLook, easeLook, keyLook, onGround, riseInMs, riseText, scrubSign, skyFov, skyNote } from '../lib/skyMySky';
 import type { Look, LookKey, Place } from '../lib/skyMySky';
 import { planetMemo, wanderersAt } from '../lib/skyPlanets';
 import type { PlanetName, Wanderer } from '../lib/skyPlanets';
@@ -94,10 +94,12 @@ const TOUCH_EVENTS = ['pointerdown', 'pointermove', 'wheel', 'touchstart', 'keyd
 const SUN_GLOW = 0.5;                            // Earth radii: where the Sun's glow has faded out
 const SKY_MOVE_MS = 1000;                        // into or out of My Sky: dips to dark half way
 const GROUND_PX = 0.35;                          // dragging the ground turns time as if the Earth there were this big (of the short side)
-const SKY_ARIA = 'The sky from where you stand: the horizon with its compass points, the ecliptic and its constellations, the Sun, the Moon and the planets. Drag the sky to look around, drag the ground to turn time. Left and Right arrows turn time, Shift with the arrows looks around, N returns to now, Space pauses, M opens the menu.';
+const SKY_ARIA = 'The sky from your pin. Drag it, or Shift with the arrows, to look around; drag the ground, or Left and Right, to turn time. N returns to now, Space pauses, M opens the menu.';
 const EARTH_ARIA = 'Live model of the sky: the Earth at the centre, the Sun and Moon on the ecliptic ring, the constellations around it. Left and Right arrows turn time, N returns to now, Space pauses, M opens the menu.';
 const ease = (t: number) => { const x = Math.min(1, Math.max(0, t)); return x * x * (3 - 2 * x); };
 const SECTORS = constellationSectors();
+const rounded = (per: number) => (x: number) => Math.round(x * per) / per;     // the published geometry's precision
+const r1 = rounded(10), r2 = rounded(100), r5 = rounded(1e5);
 const norm360 = (x: number) => ((x % 360) + 360) % 360;
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 
@@ -610,7 +612,7 @@ class Renderer implements GlHandle {
         return {
             ...f.view,
             cssW: w, cssH: h, cx: w / 2, cy: h / 2, rz: 0.6 * Math.max(w, h),
-            sunDir, sunPos: f.sun.pos, earthRot: eo.matrix, youEF: geoToEarthFixed(this.observer.lat, this.observer.lon),
+            sunDir, sunPos: f.sun.pos, earthRot: eo.matrix, youEF: [0, 0, 1],      // no Earth here: no pin on it
             moonPos: f.moon.pos, moonRot: moon.matrix, moonRadius: f.moon.radius, earthshine: moon.earthshine,
             skyRot: this.astro.skyRot(frame.date), sceneToGal: mat3Transpose(this.astro.gal(frame.date)),
             ringRadius: SKY_RADIUS, moonRingRadius: 0, sunLon: frame.sky.sunLon, sunSector: sectorAt(frame.sky.sunLon),
@@ -621,7 +623,7 @@ class Renderer implements GlHandle {
             faintFade: this.faintFade,
             grid: false,
             rects: this.skyRects,
-            ppu: f.sun.glow / SUN_GLOW,
+            ppu: 0,
             sunHalf: f.sun.half, horizon: { zenith: f.horizon.up, day: f.light.day, dusk: f.light.dusk, tick: SKY_TICK, moonHalf: f.moon.half },
             dim: 1, zoom: [0.5, 0.5, 1],
         };
@@ -666,59 +668,52 @@ class Renderer implements GlHandle {
         const now = performance.now();
         if (now - this.bodiesAt < (this.o.params.capture ? 100 : 400)) return;   // captures read it fast; a normal session barely at all
         this.bodiesAt = now;
-        if (s.horizon) { this.publishSky(s); return; }
+        const f = s.horizon && this.skyFrame;
+        this.o.canvas.dataset.glBodies = JSON.stringify({
+            w: this.cssW, h: this.cssH, t: this.lastMs,       // t: the instant on screen, epoch ms
+            vp: Array.from(s.vp, r5),
+            rects: s.rects,
+            ringVis: this.scene.ringVisibility().ring,
+            labels: this.labels.boxes().map(l => ({ n: l.name, x: r1(l.cx), y: r1(l.cy), w: r1(l.w), h: r1(l.h), v: l.visible ? 1 : 0, ...(l.o !== undefined ? { o: r2(l.o) } : {}) })),   // o: the opacity drawn, for the planets' names
+            ...(f ? this.skyBodies(f) : this.earthBodies(s)),
+        });
+    }
+
+    private earthBodies(s: SceneState) {
         const ppu = (d: number) => (this.cssH / 2) / (d * Math.tan((s.fovYDeg * Math.PI) / 360));
         const at = (p: Vec3) => project(s.vp, p, this.cssW, this.cssH);
         const e = at([0, 0, 0]), m = at(s.moonPos), sun = at(s.sunPos);
         const pinW = mat3Apply(s.earthRot, s.youEF), pin = at(pinW);
         const pinSeen = pinW[0] * s.eye[0] + pinW[1] * s.eye[1] + pinW[2] * s.eye[2] > 1;   // on the hemisphere facing the camera
         const dm = Math.hypot(s.eye[0] - s.moonPos[0], s.eye[1] - s.moonPos[1], s.eye[2] - s.moonPos[2]);
-        const r1 = (x: number) => Math.round(x * 10) / 10;
-        const r5 = (x: number) => Math.round(x * 1e5) / 1e5;
-        const r2 = (x: number) => Math.round(x * 100) / 100;
-        this.o.canvas.dataset.glBodies = JSON.stringify({
-            w: this.cssW, h: this.cssH, mirror: this.settings.mirror ? 1 : 0, t: this.lastMs,       // t: the instant on screen, epoch ms
+        return {
+            mirror: this.settings.mirror ? 1 : 0,
             earth: { x: r1(e.x), y: r1(e.y), r: r1(ppu(s.dist)) },
             moon: { x: r1(m.x), y: r1(m.y), r: r1(ppu(dm) * s.moonRadius) },
             pin: { x: r1(pin.x), y: r1(pin.y), v: pinSeen ? 1 : 0 },
-            sun: { x: r1(sun.x), y: r1(sun.y), glow: r1(SUN_GLOW * s.ppu), dim: Math.round(this.sunDim * 100) / 100 },
+            sun: { x: r1(sun.x), y: r1(sun.y), glow: r1(SUN_GLOW * s.ppu), dim: r2(this.sunDim) },
             ring: { cx: r1(s.cx), cy: r1(s.cy), rz: r1(s.rz), R: s.ringRadius, moonR: r5(s.moonRingRadius) },
-            vp: Array.from(s.vp, r5),
-            rects: this.rects,
             pitch: r1(this.cam.pitch), swing: r1(this.swing.value),
-            heading: this.heading && { yaw: this.heading.yawDeg, sunAz: this.heading.sunAzDeg, lit: Math.round(this.heading.lit * 100) / 100, bandLat: r1(this.heading.bandLatDeg) },
+            heading: this.heading && { yaw: this.heading.yawDeg, sunAz: this.heading.sunAzDeg, lit: r2(this.heading.lit), bandLat: r1(this.heading.bandLatDeg) },
             planets: this.layer.frames.map(p => ({ n: p.name, lon: r1(p.lon), x: r1(p.x), y: r1(p.y), r: r1(p.look.core), g: r2(p.gain), hi: r2(p.hi), v: p.gain > 0.08 && !p.behindEarth ? 1 : 0 })),
-            ringVis: this.scene.ringVisibility().ring,
             moonVis: this.scene.ringVisibility().moon,
-            labels: this.labels.boxes().map(l => ({ n: l.name, x: r1(l.cx), y: r1(l.cy), w: r1(l.w), h: r1(l.h), v: l.visible ? 1 : 0, ...(l.o !== undefined ? { o: r2(l.o) } : {}) })),   // o: the opacity drawn, for the planets' names
-        });
+        };
     }
 
-    // My Sky's geometry: every body's altitude, azimuth and place on screen (the Earth views' fields it shares keep their names).
-    private publishSky(s: SceneState): void {
-        const f = this.skyFrame;
-        if (!f) return;
-        const r1 = (x: number) => Math.round(x * 10) / 10, r2 = (x: number) => Math.round(x * 100) / 100, r5 = (x: number) => Math.round(x * 1e5) / 1e5;
+    // My Sky: every body's altitude, azimuth and place on screen.
+    private skyBodies(f: MySkyFrame) {
         const at = (b: { alt: number; az: number; x: number; y: number; v: boolean }) => ({ alt: r2(b.alt), az: r2(b.az), x: r1(b.x), y: r1(b.y), v: b.v ? 1 : 0 });
-        const look = { az: r2(this.look.az), alt: r2(this.look.alt) };
-        this.o.canvas.dataset.glBodies = JSON.stringify({
-            w: this.cssW, h: this.cssH, view: 'mysky', mix: r2(this.sky.mix), dim: r2(s.dim), t: this.lastMs, look,
-            observer: { lat: r2(this.observer.lat), lon: r2(this.observer.lon), place: this.observer.place },
-            light: { day: r2(f.light.day), stars: r2(f.light.stars), milkyWay: r2(f.light.milkyWay) },
-            horizonY: r1(toScreen(f.view, horizonDir(f.horizon, 0, this.look.az), this.cssW, this.cssH).y),
+        return {
+            view: 'mysky', mix: r2(this.sky.mix), look: { az: r2(this.look.az), alt: r2(this.look.alt) },
+            lat: r2(this.observer.lat), lon: r2(this.observer.lon),
             sun: { ...at(f.sun), glow: r1(f.sun.glow), dim: r2(f.sun.dim) },
             moon: { ...at(f.moon), r: r1(f.moon.r) },
             planets: f.planets.map(p => {
                 const a = altAz(f.horizon, normalize(p.pos));
-                return { n: p.name, lon: r1(p.lon), alt: r2(a.alt), az: r2(a.az), x: r1(p.x), y: r1(p.y), r: r1(p.look.core), g: r2(p.gain), hi: r2(p.hi), v: p.gain > 0.08 ? 1 : 0, edge: p.edge };
+                return { n: p.name, alt: r2(a.alt), az: r2(a.az), x: r1(p.x), y: r1(p.y), g: r2(p.gain), hi: r2(p.hi), v: p.gain > 0.08 ? 1 : 0, edge: p.edge };
             }),
             ring: { R: SKY_RADIUS },
-            vp: Array.from(s.vp, r5),
-            rects: this.skyRects,
-            ringVis: this.scene.ringVisibility().ring,
-            labels: this.labels.boxes().map(l => ({ n: l.name, x: r1(l.cx), y: r1(l.cy), w: r1(l.w), h: r1(l.h), v: l.visible ? 1 : 0, ...(l.o !== undefined ? { o: r2(l.o) } : {}) })),
-            note: skyNote(this.look, this.observer.place, f.sun.alt),
-        });
+        };
     }
 
     draw(frame: GlFrame): void {

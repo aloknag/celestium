@@ -30,8 +30,6 @@ const HIGHLIT = 'rgba(255,206,138,0.97)';
 const GHOST = 0.02;              // a name this faint is not there: it neither hides another nor is hidden
 const NOWHERE: LabelBox = { cx: -1e6, cy: -1e6, w: 0, h: 0 };   // a name that is not to be shown takes no room from the others
 const POINT = 'rgba(232,236,245,0.9)';
-// My Sky's line of words: above the frame chips, wherever they are (lib/skyOverlayModel.ts mySkyNoteRect mirrors it).
-const NOTE = 'pointer-events-none absolute bottom-[142px] left-1/2 z-[5] w-[min(92vw,340px)] -translate-x-1/2 text-center whitespace-pre-line font-sky-mono text-[11px] leading-[15px] tracking-[0.08em] text-night-dim [text-shadow:0_0_8px_rgba(3,5,12,0.95)] md:bottom-[68px] md:left-7 md:translate-x-0 md:text-left [@media(max-height:479.98px)]:bottom-[48px]';
 const SUN_KEEP_OUT = 0.6;        // of the Sun's glow radius: a marker keeps off the Sun's glow
 const rectOf = (b: LabelBox, pad = 0): Rect => ({ x0: b.cx - b.w / 2 - pad, y0: b.cy - b.h / 2 - pad, x1: b.cx + b.w / 2 + pad, y1: b.cy + b.h / 2 + pad });
 // the same rectangles to within half a pixel
@@ -107,10 +105,6 @@ export class Labels {
     private readonly pBox: Array<LabelBox | null> = [];               // where each name was last placed: a name that fades out is still there
     private pPlaced: { views: PlanetLabelView[]; rects: Rect[]; keepOff: Rect[]; base: number; items: Placed[]; placed: Array<{ box: LabelBox; at: number } | null> } | null = null;   // the last placement, reused while nothing it depends on moved
     private pSettled: { placed: object; strong: Rect[]; info: LabelInfo[] } | null = null;   // the last update, when every fade had arrived: nothing to do while it holds
-    private readonly cEls: HTMLSpanElement[] = [];                   // the compass points, made the first time My Sky names them
-    private readonly cShown: number[] = [];
-    private readonly cSize: Array<[number, number]> = [];
-    private readonly cLast: Array<[number, number, number]> = [];
     private note: HTMLDivElement | null = null;
     private noteShown = '';
 
@@ -176,7 +170,7 @@ export class Labels {
         this.noteShown = key;
         if (!this.note) {
             this.note = document.createElement('div');
-            this.note.className = NOTE;
+            this.note.className = 'sky-note';                    // styled in gl.css
             this.note.dataset.sky = 'mysky-note';
             this.wrap.appendChild(this.note);
         }
@@ -209,6 +203,20 @@ export class Labels {
             this.pEls.forEach((_, i) => this.measurePlanet(i));
             this.pPlaced = null;                       // widths may have changed
         }
+        const names = this.labels.length;
+        if (v.compass && this.els.length === names) {     // My Sky's compass points join the names (made when first asked for)
+            for (const c of v.compass) {
+                const el = document.createElement('span');
+                el.className = LABEL;
+                el.style.cssText = `opacity:0;color:${c.strong ? POINT : DIM};font-size:${c.strong ? 12 : 9}px;font-weight:${c.strong ? 600 : 400}`;
+                el.textContent = c.text;
+                this.root.appendChild(el);
+                this.els.push(el);
+                this.last.push([Infinity, Infinity, Infinity]);
+                this.shown.push(0);
+                this.size.push([el.offsetWidth || c.text.length * 8, el.offsetHeight || 12]);
+            }
+        }
         const R = v.ringRadius;
         const placed = this.labels.map((l, i) => {
             const isSun = l.name === v.sunName;
@@ -228,6 +236,10 @@ export class Labels {
             const box: LabelBox = { cx: c.x, cy: c.y, w, h };
             return { box, far, priority: isSun ? 0 : 1 + far, hidden: false };
         });
+        for (let i = names; i < this.els.length; i++) {
+            const c = v.compass?.[i - names], [w, h] = this.size[i];
+            placed.push({ box: { cx: c?.x ?? 0, cy: c?.y ?? 0, w, h }, far: 0, priority: c?.strong ? 0.3 : 3, hidden: !c || c.hidden });
+        }
         // The Moon's label goes out from the Moon along the line from the Earth, like the names go out from the ring.
         let moonBox: LabelBox | null = null;
         if (v.moon) {
@@ -239,9 +251,6 @@ export class Labels {
         }
         const items: Placed[] = placed.map(p => (p.hidden ? { box: NOWHERE, priority: p.priority } : p));
         if (moonBox) items.push({ box: moonBox, priority: 0.5 });
-        const compassAt = items.length;
-        const points = this.placeCompass(v);
-        for (const p of points) items.push({ box: p.box, priority: p.priority });
         // What a planet's marker at the screen edge keeps clear of, besides the overlay text: the Moon's name, the Sun's sector name, the Sun's glow.
         const sunIdx = this.labels.findIndex(l => l.name === v.sunName);
         const keepOff: Rect[] = [];
@@ -258,12 +267,11 @@ export class Labels {
         }
         const k = 1 - Math.exp(-Math.min(v.dtMs, 100) / 1000 / FADE_S);
         this.info = [];
-        this.labels.forEach((l, i) => {
+        placed.forEach((p, i) => {
             const el = this.els[i];
-            const p = placed[i];
             this.shown[i] += ((vis[i] ? 1 : 0) - this.shown[i]) * k;
             if (Math.abs(this.shown[i] - (vis[i] ? 1 : 0)) < 0.004) this.shown[i] = vis[i] ? 1 : 0;
-            const o = (1 - 0.5 * p.far) * v.opacity * this.shown[i] * (v.progress ? v.progress(i, this.labels.length) : 1);
+            const o = (1 - 0.5 * p.far) * v.opacity * this.shown[i] * (v.progress ? v.progress(i, names) : 1);
             const prev = this.last[i];
             if (!p.hidden && (Math.abs(prev[0] - p.box.cx) > MOVE_PX || Math.abs(prev[1] - p.box.cy) > MOVE_PX)) {
                 el.style.transform = `translate3d(${p.box.cx.toFixed(1)}px,${p.box.cy.toFixed(1)}px,0) translate(-50%,-50%)`;
@@ -273,50 +281,15 @@ export class Labels {
                 el.style.opacity = o.toFixed(2);
                 prev[2] = o;
             }
-            this.info.push({ name: l.name, cx: p.box.cx, cy: p.box.cy, w: p.box.w, h: p.box.h, visible: vis[i] });
+            if (i < names || v.compass) this.info.push({ name: this.labels[i]?.name ?? el.textContent ?? '', cx: p.box.cx, cy: p.box.cy, w: p.box.w, h: p.box.h, visible: vis[i] });
         });
         if (moonBox && v.moon) this.updateMoon(v, moonBox, moonVis, k);
         else if (this.moonShown > 0) { this.moonShown = 0; this.moonLast[2] = 0; this.moonEl.style.opacity = '0'; }   // no Moon in this picture
-        this.updateCompass(v, points, vis, compassAt, k);
         // The names a planet's must never be drawn over, as drawn this frame: the Moon's and the Sun's sector's.
         const stronger: Array<{ rect: Rect; o: number }> = [];
         if (moonBox) stronger.push({ rect: rectOf(moonBox, 2), o: v.opacity * this.moonShown });
         if (sunIdx >= 0) stronger.push({ rect: rectOf(placed[sunIdx].box, 2), o: (1 - 0.5 * placed[sunIdx].far) * v.opacity * this.shown[sunIdx] });
         this.updatePlanets(v, planetBoxes, vis, k, stronger);
-    }
-
-    private placeCompass(v: LabelView): Array<{ box: LabelBox; priority: number; hidden: boolean }> {
-        return (v.compass ?? []).map((c, i) => {
-            if (!this.cEls[i]) {
-                const el = document.createElement('span');
-                el.className = LABEL;
-                el.style.cssText = `opacity:0;color:${c.strong ? POINT : DIM};font-size:${c.strong ? 12 : 9}px;font-weight:${c.strong ? 600 : 400}`;
-                el.textContent = c.text;
-                this.root.appendChild(el);
-                this.cEls.push(el);
-                this.cShown.push(0);
-                this.cLast.push([Infinity, Infinity, Infinity]);
-                this.cSize.push([el.offsetWidth || c.text.length * 8, el.offsetHeight || 12]);
-            }
-            const [w, h] = this.cSize[i];
-            return { box: c.hidden ? NOWHERE : { cx: c.x, cy: c.y, w, h }, priority: c.strong ? 0.3 : 3, hidden: c.hidden };
-        });
-    }
-
-    private updateCompass(v: LabelView, points: Array<{ box: LabelBox; hidden: boolean }>, vis: boolean[], at: number, k: number): void {
-        this.cEls.forEach((el, i) => {
-            const p = points[i], visible = p !== undefined && !p.hidden && vis[at + i] === true;
-            this.cShown[i] += ((visible ? 1 : 0) - this.cShown[i]) * k;
-            if (Math.abs(this.cShown[i] - (visible ? 1 : 0)) < 0.004) this.cShown[i] = visible ? 1 : 0;
-            const o = p ? v.opacity * this.cShown[i] : 0;
-            const last = this.cLast[i];
-            if (p && !p.hidden && (Math.abs(last[0] - p.box.cx) > MOVE_PX || Math.abs(last[1] - p.box.cy) > MOVE_PX)) {
-                el.style.transform = `translate3d(${p.box.cx.toFixed(1)}px,${p.box.cy.toFixed(1)}px,0) translate(-50%,-50%)`;
-                last[0] = p.box.cx; last[1] = p.box.cy;
-            }
-            if (Math.abs(last[2] - o) > 0.01) { el.style.opacity = o.toFixed(2); last[2] = o; }
-            if (p) this.info.push({ name: el.textContent ?? '', cx: p.box.cx, cy: p.box.cy, w: this.cSize[i][0], h: this.cSize[i][1], visible });
-        });
     }
 
     private measurePlanet(i: number): void {

@@ -446,7 +446,7 @@ export class Scene {
             gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
         }
         gl.disable(gl.DEPTH_TEST);
-        if (s.horizon) this.drawAtmosphere(s, s.horizon, t);
+        if (s.horizon) this.drawAtmosphere(s, s.horizon);
         gl.disable(gl.BLEND);
         gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
 
@@ -493,13 +493,12 @@ export class Scene {
         this.gpu.end();
     }
 
-    private drawAtmosphere(s: SceneState, h: NonNullable<SceneState['horizon']>, t: Target): void {
+    private drawAtmosphere(s: SceneState, h: NonNullable<SceneState['horizon']>): void {
         const gl = this.gl;
         const p = (this.atmosphere ??= createProgram(gl, 'atmosphere', FULLSCREEN_VS, ATMOSPHERE_FS));
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
         gl.useProgram(p.p);
-        gl.uniform2f(p.loc('uRes'), t.w, t.h);
         gl.uniform2fv(p.loc('uTan'), s.tan);
         gl.uniform3fv(p.loc('uRight'), s.right);
         gl.uniform3fv(p.loc('uUp'), s.up);

@@ -2,3 +2,14 @@
    entry, so Vite ships it as an async stylesheet: visitors without ?gl=1 never download it. */
 @config "../../tailwind.gl.config.cjs";
 @tailwind utilities;
+
+/* My Sky's line of words (gl/labels.ts): above the frame chips, wherever they are. lib/skyOverlayModel.ts mySkyNoteRect mirrors it. */
+.gl-root .sky-note {
+    @apply pointer-events-none absolute bottom-[142px] left-1/2 z-[5] w-[min(92vw,340px)] -translate-x-1/2 whitespace-pre-line text-center font-sky-mono text-[11px] leading-[15px] tracking-[0.08em] text-night-dim [text-shadow:0_0_8px_rgba(3,5,12,0.95)];
+}
+@media (min-width: 768px) {
+    .gl-root .sky-note { @apply bottom-[68px] left-7 translate-x-0 text-left; }
+}
+@media (max-height: 479.98px) {
+    .gl-root .sky-note { @apply bottom-[48px]; }
+}

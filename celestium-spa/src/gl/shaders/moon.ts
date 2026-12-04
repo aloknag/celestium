@@ -2,7 +2,8 @@ import { EQ, HEAD } from './common';
 
 // The Moon at its true size ratio: an analytic sphere, lit by the same Sun vector as the Earth
 // (Lommel-Seeliger-leaning, so the full Moon is flat like the real one), plus earthshine on the dark
-// side proportional to how much of the Earth is lit as seen from the Moon.
+// side proportional to how much of the Earth is lit as seen from the Moon. uDisc > 0 (My Sky; the quad's half over the
+// radius) draws it as a disc facing the observer instead, so it stays round anywhere on a wide screen.
 export const MOON_FS = `${HEAD}
 ${EQ}
 in vec3 vWorld;
@@ -19,8 +20,8 @@ uniform float uPix;
 uniform float uEarthshine;    // 0..1
 uniform sampler2D uMoon;
 uniform vec2 uFx;             // x moon, y texture fade-in
-uniform vec3 uRight;          // camera right, for the disc
-uniform float uDisc;          // 0: a sphere seen in perspective; more (the quad's half over the radius): My Sky's disc facing the observer, round anywhere on a wide screen
+uniform vec3 uRight;
+uniform float uDisc;
 
 const vec3 SUN_COL = vec3(1.0, 0.965, 0.90) * 1.7;
 
