@@ -12,6 +12,9 @@ import { PLANET_TINT, planetLook } from '../lib/skyPlanetLook';
 import { eqjToScene } from '../lib/skyGl';
 import { helio, ORBIT_BODIES, orbitPoints, sightLine, squeeze, systemFit, systemFraming, systemPose } from '../lib/skySystem';
 import type { SystemFit } from '../lib/skySystem';
+import { rectsOverlap } from '../lib/skyOverlayModel';
+import type { Rect } from '../lib/skyOverlayModel';
+import { outwardCentre } from '../lib/skyLabels';
 import { RING_FLOATS } from '../lib/skyRing';
 import { dot, length, lonLatDeg, normalize } from '../lib/vec';
 import type { Vec3 } from '../lib/vec';
@@ -55,6 +58,7 @@ export interface SystemInput {
     planets: PlanetPos[];                   // geocentric, for the sight line and the labels' brightness
     globe: PlanetFrame[];                   // the planets as the Earth view draws them
     focus: PlanetName | null;
+    rects: Rect[];                          // overlay text and controls
 }
 
 export interface SystemFrame {
@@ -67,6 +71,7 @@ export interface SystemFrame {
     draws: PlanetDraw[];
     lines: Float32Array<ArrayBuffer>; lineCount: number;
     views: PlanetLabelView[];
+    labelRects: Rect[];                     // what the names keep off: the text and every body
     sun: Spot; earth: Spot; moon: Spot;
     spots: Array<Spot & { name: PlanetName }>;
     sight: { name: PlanetName; lon: number; points: Vec3[]; sector: [number, number] } | null;
@@ -83,8 +88,9 @@ export class SystemLayer {
         const f = eqjToScene(d);
         return { earth: helio('Earth', d, f), planets: PLANET_NAMES.map(name => helio(name, d, f)) };
     });
-    private seen: { at: number[]; focus: PlanetName | null; w: number } | null = null;
+    private seen: { at: number[]; focus: PlanetName | null; w: number; rects: Rect[] } | null = null;
     private views: PlanetLabelView[] = [];
+    private labelRects: Rect[] = [];
 
     // One more orbit, if any is missing; false once all are in.
     sample(date: Date): boolean {
@@ -182,30 +188,47 @@ export class SystemLayer {
         return {
             view, cx: mix(a.cx, fit.cx, m), cy: mix(a.cy, fit.cy, m), rz: mix(a.rz, fit.rPx, m), ppu,
             fit, pitchDeg, yawDeg, earthAt, earthK, moonPos, moonRadius, sunPos, sunHalf,
-            draws, lines: this.extra, lineCount: this.n, views: this.views,
+            draws, lines: this.extra, lineCount: this.n, views: this.views, labelRects: this.labelRects,
             sun, earth, moon: spot(moonPos, moonRadius), spots, sight,
             earthLon: outward.lon, earthAu: length(at.earth),
         };
     }
 
-    // The planets' names (and the Earth's), outward from the Sun on screen; redone only once something moved half a pixel.
+    // The names of the planets and the Earth, placed in the order that wins a collision: each on the first side that is free of
+    // bodies, text and names already placed (the planets' outward from the Sun first; the Earth's beside it first, since at
+    // opposition its outer neighbour stands right beyond it). Redone only once something moved half a pixel.
     private name(i: SystemInput, spots: Array<Spot & { name: PlanetName }>, earth: Spot, sun: Spot): void {
         const at = [...spots, earth].flatMap(s => [s.x, s.y]);
         const was = this.seen;
-        if (was && was.focus === i.focus && was.w === i.w && at.every((v, k) => Math.abs(v - was.at[k]) <= 0.5)) return;
-        this.seen = { at, focus: i.focus, w: i.w };
-        const out = (s: Spot) => {
+        if (was && was.focus === i.focus && was.w === i.w && was.rects === i.rects && at.every((v, k) => Math.abs(v - was.at[k]) <= 0.5)) return;
+        this.seen = { at, focus: i.focus, w: i.w, rects: i.rects };
+        const disc = (s: Spot, r: number): Rect => ({ x0: s.x - r, y0: s.y - r, x1: s.x + r, y1: s.y + r });
+        this.labelRects = [...i.rects, disc(earth, earth.r), ...spots.map(s => disc(s, i.focus === s.name ? 10 : s.r))];
+        const out = (s: { x: number; y: number }) => {
             const len = Math.hypot(s.x - sun.x, s.y - sun.y);
             return len > 1 ? { dx: (s.x - sun.x) / len, dy: (s.y - sun.y) / len } : { dx: 0, dy: 1 };
         };
+        const taken: Rect[] = [...this.labelRects];
+        const side = (v: PlanetLabelView): void => {
+            const o = out(v), w = v.name.length * 6.2, beside = [{ dx: o.dy, dy: -o.dx }, { dx: -o.dy, dy: o.dx }];
+            const radial = [o, { dx: -o.dx, dy: -o.dy }];
+            const ways = v.name === 'EARTH' ? [...beside, ...radial] : [...radial, ...beside];
+            const boxOf = (d: { dx: number; dy: number }): Rect => {
+                const c = outwardCentre(v, { x: d.dx, y: d.dy }, w, 11, v.r + 7);          // as gl/labels.ts places it
+                return { x0: c.x - w / 2 - 4, y0: c.y - 9, x1: c.x + w / 2 + 4, y1: c.y + 9 };      // a little roomier than the labels' own test
+            };
+            const way = ways.find(d => !taken.some(r => rectsOverlap(boxOf(d), r))) ?? ways[0];
+            taken.push(boxOf(way));
+            Object.assign(v, way);
+        };
         const frames = spots.map((s, k): PlanetFrame => ({
-            name: s.name, mag: i.planets[k].mag, lon: i.planets[k].lon, pos: [0, 0, 0], x: s.x, y: s.y, ...out(s), far: 0, mask: 1,
+            name: s.name, mag: i.planets[k].mag, lon: i.planets[k].lon, pos: [0, 0, 0], x: s.x, y: s.y, dx: 0, dy: 1, far: 0, mask: 1,
             look: { core: s.r, halo: 0.12, gain: 1 }, gain: 1, hi: 0, forced: i.focus === s.name, behindEarth: false, inGlare: false, edge: null,
         }));
-        const dir = out(earth);
         this.views = [...planetLabels(frames), {
-            name: 'EARTH', color: 'rgba(190,214,255,0.92)', x: earth.x, y: earth.y, r: earth.r + 3, ...dir, far: 0,
+            name: 'EARTH', color: 'rgba(190,214,255,0.92)', x: earth.x, y: earth.y, r: earth.r + 3, dx: 0, dy: 1, far: 0,
             priority: -1, forced: false, edge: null, blocked: false, inGlare: false,
         }];
+        [...this.views].sort((a, b) => a.priority - b.priority).forEach(side);
     }
 }

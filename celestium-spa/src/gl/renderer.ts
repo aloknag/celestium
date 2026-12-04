@@ -721,7 +721,7 @@ class Renderer implements GlHandle {
     private buildSystem(a: SceneState, frame: GlFrame, m: number): SceneState {
         const f = this.orrery.frame({
             w: this.cssW, h: this.cssH, a, m, date: frame.date, pitchDeg: this.system.pitch, yawDeg: this.system.yaw,
-            moonDir: this.astro.moon(frame.date).dir, planets: this.astro.planets(frame.date), globe: this.layer.frames, focus: this.system.focus,
+            moonDir: this.astro.moon(frame.date).dir, planets: this.astro.planets(frame.date), globe: this.layer.frames, focus: this.system.focus, rects: this.skyRects,
         });
         this.system.pitch ??= f.pitchDeg;
         this.system.yaw ??= f.yawDeg;
@@ -903,7 +903,7 @@ class Renderer implements GlHandle {
             });
         } else if (m > 0 && this.systemFrame) {
             const o = this.systemFrame;
-            this.labels.update({ ...common, rects: this.skyRects, planets: o.views, sun: { x: o.sun.x, y: o.sun.y, glow: (o.sun.r / 0.075) * 0.5 } });
+            this.labels.update({ ...common, rects: o.labelRects, planets: o.views, sun: { x: o.sun.x, y: o.sun.y, glow: (o.sun.r / 0.075) * 0.5 } });
         } else {
             const body = this.bodyScreen(s);
             this.labels.update({
