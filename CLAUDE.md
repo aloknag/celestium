@@ -82,7 +82,7 @@ waves `docs/roadmap.md`, numbers `docs/perf/`). Without `?gl=1` the route is the
 DOM text, canvas count, requests and pixels.
 
 - **URL switches** (ignored without `gl=1`; parsed in `lib/glParams.ts`): `q=lite|standard|cinematic`,
-  `frame=float|stand|dial` (pins the view, turns the auto tour off), `pitch=18..90`, `lat`/`lon` (the "you" pin, no
+  `frame=float|stand|dial|mysky` (pins the view, turns the auto tour off), `pitch=18..90`, `lat`/`lon` (the "you" pin, no
   geolocation prompt), `t=` (freeze model time), `cap=1` (with `t=`: no SIMULATED badge, for stills), `intro=0|1`,
   `hand=mirror|physical`, `tour=0|1`, `tourMs=idle,dwell`, `stand=near|far`, `faint=0`, `grid=1`, `perf=1`.
 - **Where things live.** Pure, tested model: `src/lib/sky*.ts` (camera, framing, heading, layout, scrub, time keys, tour,
@@ -93,6 +93,12 @@ DOM text, canvas count, requests and pixels.
   `core/` thin GL wrappers, `labels.ts`, `planets.ts` (per-frame planet data, `shaders/planets.ts`), `keys.ts`, `input.ts`, `perf.ts`, `menu.tsx` +
   `credits.ts` = the Menu section with the Wanderers, `gl.css`). All of it is one lazy chunk (`import('../gl')`). Canvas 2D paints first and is the permanent fallback
   (no WebGL2, context lost twice, or under 20 fps for 5 s).
+- **My Sky** (the fourth chip): the sky from the pin along the ecliptic. Pure: `lib/skyHorizon.ts` (east, north and up from
+  the scene's Earth orientation, the Moon's parallax; tested against the library's horizon functions) and `lib/skyMySky.ts`
+  (look, field of view, daylight, words, rise times). GL: `gl/mysky.ts` (per-frame screen data), `shaders/atmosphere.ts` (air
+  and ground drawn over everything). Drag the sky to look (Shift + arrows), the ground to turn time (the way the sky moves:
+  the sign flips south of the equator). The Menu's "Use my location" is the only geolocation call, kept in memory. The auto
+  tour never goes there; the move in and out is a ~1 s dip (instant under reduced motion). The Mirrored setting does not apply.
 - **Guardrails.** Initial route at most +5 kB gzip over `main`: new code goes in the lazy chunk or a GL-only `lib/`
   module, and Tailwind classes under `src/gl/**` in the lazy sheet `gl.css` (scoped under `.gl-root`, its own
   `tailwind.gl.config.cjs`; the main config excludes `src/gl/**`). No new runtime dependency, no third-party request,
@@ -100,12 +106,14 @@ DOM text, canvas count, requests and pixels.
   still lands in the main chunk (`Illumination` alone cost +0.7 kB gzip), so check the build and port a small formula into a
   GL-only `lib/` module (tested against the library) instead. Honour `prefers-reduced-motion`. Prefer Menu and keyboard to new chrome.
 - **Layout contract.** `lib/skyLayout.ts` (`SPEC`, `STRIP`), `lib/skyOverlayModel.ts` and the overlay CSS
-  (`SkyOverlay.tsx`, `SkyMenu.tsx`) change together; `node scripts/capture/overlap.mjs` must report 0 overlaps.
+  (`SkyOverlay.tsx`, `SkyMenu.tsx`, the chips in `SkyFrames.tsx`) change together, as do `mySkyNoteRect` and `.sky-note` in
+  `gl/gl.css`; `node scripts/capture/overlap.mjs` must report 0 overlaps.
 - **Assets and credits.** Every file in `public/tex/manifest.json` needs a credit in `src/gl/credits.ts` (a test fails
   without one) and a row in `docs/ASSETS.md`.
 - **Proof**, from `celestium-spa/`, against `npm run build` + `vite preview` (not the dev server), 5199 this branch and
   5198 a build of `main`: `scripts/capture/regression.mjs`, `fallback.mjs`, `interact.mjs [--only name]`, `overlap.mjs`,
-  `scripts/perf/fps-probe.mjs`, `scripts/perf/ignition-timing.mjs`; stills `scripts/capture/wave-a.mjs`; the PWA reload
+  `scripts/perf/fps-probe.mjs` (`--query`, `--hold` for other views), `scripts/perf/ignition-timing.mjs`; stills
+  `scripts/capture/wave-a.mjs`, `wave-b.mjs`, `wave-c.mjs`; the PWA reload
   repro `scripts/pwa/repro.mjs`.
 
 ## Critical domain rules (don't "fix" these — they are the spec)

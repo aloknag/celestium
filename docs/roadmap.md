@@ -8,6 +8,7 @@ Last updated 2026-12-04. This page is the index of what comes next and what has 
 - **First reaction (owner, desktop and phone, 2026-11-28): impressed.** Loved the three views and time travel with the snap-back to now; liked the mirrored Earth (`?gl=1&hand=mirror`) too.
 - **Wave A is done and verified** (2026-11-28, [`perf/wave-a-results.md`](perf/wave-a-results.md)): the review blockers are fixed and the first quick wins are in, all on PR #11. **Not mergeable yet:** the real-phone frame-rate gate is unmeasured, the NASA credit lines still need checking against their source pages, and the owner decisions below are open.
 - **Wave B is built and verified** (2026-12-04, [`perf/wave-b-results.md`](perf/wave-b-results.md)): Mercury to Saturn on the ring with a Wanderers list in the Menu, on PR #11 as commits, behind `?gl=1` like everything else. Cost: the initial route is +0.03 kB (the planet code is in the lazy chunk and GL-only `lib/` modules), the lazy chunk +5.7 kB gzip, and `draw()` +0.2 ms at 390×844 under 4x CPU throttle.
+- **Wave C is built and verified** (2026-12-04, [`perf/wave-c-results.md`](perf/wave-c-results.md)): My Sky, the ecliptic from where you stand, a fourth view behind `?gl=1`. Cost: the initial route +0.1 kB (the fourth chip), the lazy chunk +6.0 kB gzip, and `draw()` within 0.2 ms of Wave B in every still view at 390×844 under 4x CPU throttle (My Sky itself costs less than Float; while time turns it costs 1.5 ms more than Float turning).
 - **2026-11-29, owner decision: one PR for everything.** PR #11 carries the whole change to the Celestium experience: planets, My Sky, System, a redone Instrument page (`/cosmos`) in the new look, and the GPU landing as the default at the end. The real-phone test is skipped for now; it returns as a gate before the default flips.
 - The default route flips to the GPU landing in Wave F, at the end of this PR, and only after that gate.
 
@@ -17,8 +18,8 @@ Last updated 2026-12-04. This page is the index of what comes next and what has 
 | :-- | :-- | :-- | :-- | :-- |
 | **A** | Make M0 shippable: the review blockers plus three quick wins | S-M | commits on PR #11 | done |
 | **B** | Planets on the ring: Mercury, Venus, Mars, Jupiter, Saturn | M | commits on PR #11 | done |
-| **C** | My Sky: the ecliptic from where you stand | L | commits on PR #11 | next |
-| **D** | System: a Sun-centred view, one gesture from the Earth-centred one | L | commits on PR #11 | planned |
+| **C** | My Sky: the ecliptic from where you stand | L | commits on PR #11 | done |
+| **D** | System: a Sun-centred view, one gesture from the Earth-centred one | L | commits on PR #11 | next |
 | **E** | Instrument: the `/cosmos` page redone in the look of the immersive landing | L | commits on PR #11 | brief approved |
 | **F** | Flip and finish: the GPU landing becomes the default, budgets re-baselined, docs | M | commits on PR #11 | planned |
 
@@ -64,6 +65,11 @@ Not in B: orbit diagrams (Wave D), moons, parallax, Uranus and Neptune.
 ## Wave C: My Sky
 
 A new view: you stand at your pin with the horizon and a compass around you, the ecliptic arcing overhead with the 13 constellation sectors, and the Sun, Moon and planets at their real altitude and azimuth now. Drag to look around; the time scrub still works, so you can watch the Sun set and the Moon rise. Location is the default pin with no prompt; precise location only on an explicit tap (D4).
+
+- [x] **The horizon frame** at the pin (`lib/skyHorizon.ts`), tested against `astronomy-engine`'s own horizon coordinates.
+- [x] **The view:** a fourth chip and `?frame=mysky`; ground, horizon glow and compass; the stars and Milky Way turned to your horizon, the sky brightening with the Sun; the ecliptic and its 13 names; the Sun, the phased Moon and the planets (below the horizon: said in the Menu, with a rise time); drag the sky to look, the ground to turn time; a one second move there.
+- [x] **Location:** the default pin without a prompt; "Use my location" asks only when tapped and is not stored (D4).
+- [x] **The flaky edge overlap** found while verifying Wave B, fixed.
 
 Not in C: a first-person AR planetarium (gyro, point-the-phone), a deep-sky catalogue, satellites.
 
