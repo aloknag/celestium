@@ -955,7 +955,7 @@ if (want('mysky')) {
         await chip(page, 'MY SKY').click();
         await inSky(page); await wait(page, 700);
         const boxes = await page.locator('[data-sky="frames"] button').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { x0: r.left, x1: r.right, y0: r.top, h: r.height }; }));
-        check('mysky: 320 px: four chips in one row on screen, none wrapped', boxes.length === 4 && boxes.every((r) => r.x0 >= 0 && r.x1 <= 320 && r.h <= 36 && Math.abs(r.y0 - boxes[0].y0) < 1), boxes.map((r) => `${Math.round(r.x0)}-${Math.round(r.x1)}`).join(' '));
+        check('mysky: 320 px: the chips in one row on screen, none wrapped', boxes.length === 5 && boxes.every((r) => r.x0 >= 0 && r.x1 <= 320 && r.h <= 36 && Math.abs(r.y0 - boxes[0].y0) < 1), boxes.map((r) => `${Math.round(r.x0)}-${Math.round(r.x1)}`).join(' '));
         await page.screenshot({ path: path.join(OUT, 'mysky-320.png') });
         check('mysky: phone: no console errors', errors.length === 0, errors.join(' | '));
         await ctx.close();

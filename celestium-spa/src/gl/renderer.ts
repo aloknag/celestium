@@ -888,8 +888,8 @@ class Renderer implements GlHandle {
             dist: s.dist, ringRadius: s.ringRadius, opacity: s.dim, dtMs: frame.dtMs,
         };
         const f = this.skyFrame;
-        // The names step back while the System move runs (gone from 0.2 s in until 0.2 s before it lands): moving them costs a
-        // phone as much as the picture does.
+        // The names step back while the System move runs (gone from 0.2 s in until 0.2 s before it lands): moving twenty of them
+        // cost a throttled phone several frames a second.
         const names = m > 0 && m < 1 ? clamp((Math.abs(m - 0.5) - 0.37) / 0.13, 0, 1) : 1;
         const skip = names === 0 && this.namesGone;
         this.namesGone = names === 0;
