@@ -34,7 +34,8 @@ change at human timescales). Only α, λ, ρ are computed live.
 ## Architecture & data flow
 
 - `App.tsx` is a thin React Router shell: `/` → `Landing` (the Living Sky),
-  `/cosmos` → `Dashboard` (the HUD), `/help` → `Help`, `*` → redirect home.
+  `/cosmos` → `Dashboard` (the HUD), `/help` → `Help`, `*` → redirect home. With `?gl=1`, `/` and `/cosmos` are one
+  page (the landing, with the Instrument over its sky) and `/help` is the restyled Manifesto: see The Instrument below.
 - **`useCelestium()` (`src/hooks/useCelestium.ts`) is the orchestrator.** It
   composes the per-quantity hooks, wires geolocation into rotation, owns the
   ISO⇄TRUE_SOLAR mode toggle, and builds `godString` / `fullString`. Start here
@@ -107,7 +108,7 @@ DOM text, canvas count, requests and pixels.
   A planet's sight line goes straight to it and then bends to the ring at the ephemeris longitude (squeezed distances would
   otherwise land it in the wrong constellation), and the words say so. Drag the Earth along its orbit (months; arrows a day),
   elsewhere to tilt and turn. The auto tour never goes there; instant under reduced motion; Mirrored does not apply.
-- **Guardrails.** Initial route at most +5 kB gzip over `main`: new code goes in the lazy chunk or a GL-only `lib/`
+- **Guardrails.** Initial route at most +5 kB gzip over `main` (4.75 used): new code goes in the lazy chunk or a GL-only `lib/`
   module, and Tailwind classes under `src/gl/**` in the lazy sheet `gl.css` (scoped under `.gl-root`, its own
   `tailwind.gl.config.cjs`; the main config excludes `src/gl/**`). No new runtime dependency, no third-party request,
   no binary asset without asking first. `astronomy-engine` is one module shared with the HUD: an export only the GL path calls
@@ -124,6 +125,33 @@ DOM text, canvas count, requests and pixels.
   (the System move's frame rate), `scripts/perf/ignition-timing.mjs`; stills `scripts/capture/wave-a.mjs` to `wave-d.mjs`; the PWA reload
   repro `scripts/pwa/repro.mjs`.
 
+## The Instrument (`/cosmos?gl=1`, `src/gl/instrument/`)
+
+The redone HUD (spec `docs/prd/instrument.md`, numbers `docs/perf/wave-e-results.md`). Without `?gl=1`, `/cosmos` and
+`/help` are the old pages, unchanged. Its numbers are the old page's, from the same hooks (`useCelestium`, composed as
+before): pinned in `hooks.golden.test.ts` and compared page against page by `interact.mjs --only instrument`.
+
+- **One page with the landing.** `App.tsx` puts `/` and `/cosmos` under a layout route that renders `Landing`; the scene
+  survives the move and only the layer changes (`Landing`'s `instrument` prop, a `SceneLink` to the renderer). On
+  `/cosmos` the sky shows now: no scrub, `?t=`, 2D canvas or overlay snapshots (`SkyScene`'s `instrument`).
+- **The stage** (`gl/stage.ts`, `renderer.setStage`): the camera moves to look straight down on the ecliptic, vernal
+  equinox at the top, counter-clockwise (Mirrored: clockwise), the ring laid on the flat dial's ring; calendar arc, VE SS
+  AE WS, the gap by the Sun, NULL and the countdown in the Null Interval, no planets, no Sun-sector highlight on the ring
+  (it reads as an arc there), no ignition, time keys and tour off; the layer's `[data-clear]` blocks are what
+  the ring and names give way to. Leaving restores the view left (My Sky's look and System's tilt too).
+- **The flat dial** (`FlatDial.tsx`) shows while the GPU sky loads and when it cannot run (no WebGL2, context lost twice,
+  under 20 fps), with the same orientation and numbers and no 2D sky behind it.
+- **Layout.** Wide (from 1024 × 600): three columns. Landscape and smaller: dial beside the sections. Otherwise the dial is
+  fixed on top and the sections scroll under it. The coordinate line is one line from 320 px.
+- **ρ** changes several times a second: only the coordinate line and the dial's hand re-render with it; the panels are
+  memoized on plain values (keep it that way). The line rolls its digits with CSS (`Rolling.tsx`), not `SlotCounter`:
+  keep per-frame JavaScript off a page that lies over the sky (it cost 15 fps on a throttled phone).
+- **Navigation.** With `?gl=1` the router renders navigations at once (`App.tsx`, `unstable_useTransitions={false}`) and
+  the layer loads without `lazy()`: a transition or a Suspense retry is time-sliced under the GPU sky and took half a
+  second. The landing's Menu fetches the layer's chunk when opened (`gl/menu.tsx`).
+- **Look.** Night palette, `font-sky-*`, hairlines; no `celestium-*`, glow, grain or scanline (checked). The sky's Credits
+  stay in the Menu whenever its pictures show. Styles come from the lazy `gl.css`.
+
 ## Critical domain rules (don't "fix" these — they are the spec)
 
 - **Null Interval.** `useSolar()` treats `daysElapsed > 360` as `isNull = true`,
@@ -135,8 +163,9 @@ DOM text, canvas count, requests and pixels.
   reverts `mode` to `STANDARD` automatically.
 - **Static constants.** Don't compute `AEON`/`EPOCH`; they are intentional
   literals in `lib/astronomy.ts`.
-- **`EQUINOX_TABLE` is hand-maintained** and currently only covers 2024–2028.
-  Solar arc math breaks outside that range — extend the table when needed.
+- **`EQUINOX_TABLE` covers 2024 to 2041** (rows from 2029 generated by `scripts/equinox-table.mjs`, every row tested
+  against `astronomy-engine`). The last row is only ever "next", so 2041 closes 2040; past it the arc math breaks: extend
+  the table when needed.
 - **Two astronomy libraries coexist by purpose:** `suncalc` for fast
   sun/moon position (rotation, lunar phase) and `astronomy-engine` for precise
   event search (`useCosmicEvent`). Match the existing usage rather than
@@ -152,7 +181,8 @@ npm ci          # install (package-lock.json is committed)
 npm run dev      # Vite dev server (may pick 5174+ if 5173 busy — use printed URL)
 npm run build    # tsc -b (typecheck) THEN vite build
 npm run lint      # eslint . over **/*.{ts,tsx}
-npm run test      # Vitest: pure functions in src/lib/*.test.ts, plus src/gl/credits.test.ts and src/gl/planets.test.ts
+npm run test      # Vitest: pure functions in src/lib/*.test.ts and src/gl/**/*.test.ts (the old HUD's values are pinned in
+                  # src/gl/instrument/hooks.golden.test.ts)
 npm run preview   # serve the production build
 ```
 

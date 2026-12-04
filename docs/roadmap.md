@@ -10,6 +10,7 @@ Last updated 2026-12-04. This page is the index of what comes next and what has 
 - **Wave B is built and verified** (2026-12-04, [`perf/wave-b-results.md`](perf/wave-b-results.md)): Mercury to Saturn on the ring with a Wanderers list in the Menu, on PR #11 as commits, behind `?gl=1` like everything else. Cost: the initial route is +0.03 kB (the planet code is in the lazy chunk and GL-only `lib/` modules), the lazy chunk +5.7 kB gzip, and `draw()` +0.2 ms at 390×844 under 4x CPU throttle.
 - **Wave C is built and verified** (2026-12-04, [`perf/wave-c-results.md`](perf/wave-c-results.md)): My Sky, the ecliptic from where you stand, a fourth view behind `?gl=1`. Cost: the initial route +0.1 kB (the fourth chip), the lazy chunk +6.0 kB gzip, and `draw()` within 0.2 ms of Wave B in every still view at 390×844 under 4x CPU throttle (My Sky itself costs less than Float; while time turns it costs 1.5 ms more than Float turning).
 - **Wave D is built and verified** (2026-12-04, [`perf/wave-d-results.md`](perf/wave-d-results.md)): System, the same sky seen from the Sun, a fifth view behind `?gl=1`. Cost: the initial route +0.06 kB (the fifth chip), the lazy chunk +5.6 kB gzip; no view costs more per frame than in Wave C and the 1.5 s move runs at about 37 fps at 390×844 under 4x CPU throttle.
+- **Wave E is built and verified** (2026-12-04, [`perf/wave-e-results.md`](perf/wave-e-results.md)): the Instrument (`/cosmos?gl=1`) and the Manifesto in the look of the immersive sky, over the same scene as the landing; the numbers are the old page's. Cost: the initial route +0.73 kB (0.16 of it the equinox rows; 4.75 of the 5 used), the lazy chunk +3.0 kB gzip; `draw()` on `/` unchanged and `/cosmos` +0.4 ms over Wave D's Dial; the move in runs at a median 34 fps, answering the tap in about 160 ms (4× CPU). A real phone is still open.
 - **2026-11-29, owner decision: one PR for everything.** PR #11 carries the whole change to the Celestium experience: planets, My Sky, System, a redone Instrument page (`/cosmos`) in the new look, and the GPU landing as the default at the end. The real-phone test is skipped for now; it returns as a gate before the default flips.
 - The default route flips to the GPU landing in Wave F, at the end of this PR, and only after that gate.
 
@@ -21,7 +22,7 @@ Last updated 2026-12-04. This page is the index of what comes next and what has 
 | **B** | Planets on the ring: Mercury, Venus, Mars, Jupiter, Saturn | M | commits on PR #11 | done |
 | **C** | My Sky: the ecliptic from where you stand | L | commits on PR #11 | done |
 | **D** | System: a Sun-centred view, one gesture from the Earth-centred one | L | commits on PR #11 | done |
-| **E** | Instrument: the `/cosmos` page redone in the look of the immersive landing | L | commits on PR #11 | next |
+| **E** | Instrument: the `/cosmos` page redone in the look of the immersive landing | L | commits on PR #11 | done |
 | **F** | Flip and finish: the GPU landing becomes the default, budgets re-baselined, docs | M | commits on PR #11 | planned |
 
 **Why this order.** A comes first because every later wave inherits its performance, credit and input fixes. The planets come next because they are the cheapest new thing people can *see*, and they force the ephemeris layer (pure, tested `lib/` functions: ecliptic longitude, distance, altitude and azimuth, heliocentric position) that My Sky and System are both projections of: build it once, in B. My Sky and System are the big bets, so they go on a stable base, one at a time, each behind the flag. The Instrument comes after the scene is complete because it reuses its parts, but its brief is written while B is built so the owner can steer early. The flip is last: it changes every visitor's first load, so it carries the phone gate and the budget re-baseline. If frame rate or bundle size ever blocks a wave, the budgets win, not the wave.
@@ -86,6 +87,13 @@ Not in D: an accurate-scale solar system, asteroids, comets, Uranus and Neptune.
 ## Wave E: Instrument
 
 The `/cosmos` page (Dashboard, Visualizer, SidePanel, RightPanel, the God String) redone in the look of the immersive landing: the night palette and sky fonts, hairline instruments, cinematic restraint, the same motion language. The domain stays exactly as `CLAUDE.md` specifies it (the God String, the Null Interval, TRUE_SOLAR with its safety eject, the static constants, `EQUINOX_TABLE`): the redo changes how it looks and is composed, not what it means. Intent brief with the owner's approved decisions (2026-12-04): [`prd/instrument.md`](prd/instrument.md): one world (the Dial view of the same scene, with the restyled flat dial as the fallback), quiet copy, both the calendar arc and the true Sun, the Manifesto restyled, and the equinox table extended to 2040.
+
+Behind `?gl=1`, like the other waves; results in [`perf/wave-e-results.md`](perf/wave-e-results.md).
+
+- [x] **The Instrument restyled** (E1): the coordinate line with a card per symbol, the calendar arc and the true Sun with the gap in degrees, sector, observer, next event, Moon and tides, the Null Interval, phone layout, the Menu with Sky, Instrument and Manifesto. Every value pinned against the old hooks and compared page against page; without `?gl=1` the old pages, unchanged.
+- [x] **One world** (E2): `/` and `/cosmos` keep one scene; the camera moves to a top-down dial (equinox at the top, running as the Earth setting says) and back; the restyled flat dial while it loads and where it cannot run.
+- [x] **The Manifesto** in the new look (E3), words unchanged.
+- [x] **`EQUINOX_TABLE` through 2040** (a 2041 row closes it), tested against `astronomy-engine`. Until now the HUD would have stopped counting on 20 March 2028.
 
 ## Wave F: flip and finish
 
