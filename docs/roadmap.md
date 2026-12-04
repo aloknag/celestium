@@ -17,9 +17,9 @@ Last updated 2026-12-04. This page is the index of what comes next and what has 
 | :-- | :-- | :-- | :-- | :-- |
 | **A** | Make M0 shippable: the review blockers plus three quick wins | S-M | commits on PR #11 | done |
 | **B** | Planets on the ring: Mercury, Venus, Mars, Jupiter, Saturn | M | commits on PR #11 | done |
-| **C** | My Sky: the ecliptic from where you stand | L | commits on PR #11 | planned |
+| **C** | My Sky: the ecliptic from where you stand | L | commits on PR #11 | next |
 | **D** | System: a Sun-centred view, one gesture from the Earth-centred one | L | commits on PR #11 | planned |
-| **E** | Instrument: the `/cosmos` page redone in the look of the immersive landing | L | commits on PR #11 | brief in progress |
+| **E** | Instrument: the `/cosmos` page redone in the look of the immersive landing | L | commits on PR #11 | brief approved |
 | **F** | Flip and finish: the GPU landing becomes the default, budgets re-baselined, docs | M | commits on PR #11 | planned |
 
 **Why this order.** A comes first because every later wave inherits its performance, credit and input fixes. The planets come next because they are the cheapest new thing people can *see*, and they force the ephemeris layer (pure, tested `lib/` functions: ecliptic longitude, distance, altitude and azimuth, heliocentric position) that My Sky and System are both projections of: build it once, in B. My Sky and System are the big bets, so they go on a stable base, one at a time, each behind the flag. The Instrument comes after the scene is complete because it reuses its parts, but its brief is written while B is built so the owner can steer early. The flip is last: it changes every visitor's first load, so it carries the phone gate and the budget re-baseline. If frame rate or bundle size ever blocks a wave, the budgets win, not the wave.
@@ -75,7 +75,7 @@ Not in D: an accurate-scale solar system, asteroids, comets, Uranus and Neptune.
 
 ## Wave E: Instrument
 
-The `/cosmos` page (Dashboard, Visualizer, SidePanel, RightPanel, the God String) redone in the look of the immersive landing: the night palette and sky fonts, hairline instruments, cinematic restraint, the same motion language. The domain stays exactly as `CLAUDE.md` specifies it (the God String, the Null Interval, TRUE_SOLAR with its safety eject, the static constants, `EQUINOX_TABLE`): the redo changes how it looks and is composed, not what it means. Intent brief: `docs/prd/instrument.md`, written with the owner's decisions before any code.
+The `/cosmos` page (Dashboard, Visualizer, SidePanel, RightPanel, the God String) redone in the look of the immersive landing: the night palette and sky fonts, hairline instruments, cinematic restraint, the same motion language. The domain stays exactly as `CLAUDE.md` specifies it (the God String, the Null Interval, TRUE_SOLAR with its safety eject, the static constants, `EQUINOX_TABLE`): the redo changes how it looks and is composed, not what it means. Intent brief with the owner's approved decisions (2026-12-04): [`prd/instrument.md`](prd/instrument.md): one world (the Dial view of the same scene, with the restyled flat dial as the fallback), quiet copy, both the calendar arc and the true Sun, the Manifesto restyled, and the equinox table extended to 2040.
 
 ## Wave F: flip and finish
 
@@ -95,17 +95,15 @@ From the brief (section 15): touch-time polish, trails and tails, coordinate-lin
 - 2026-11-28, owner request: planets, My Sky and a Sun-centred view are wanted. The brief's non-goals are amended to match (section 17); a first-person AR planetarium stays a non-goal.
 - Mirrored Earth becomes a setting. The default stays physical until the owner says otherwise.
 - 2026-11-29, owner request: one PR for everything (see Pull requests), the Instrument page is redone to match the new look, and the real-phone test is skipped for now.
+- 2026-12-04, Instrument (Wave E, decisions E-D1 to E-D5): approved as in [`prd/instrument.md`](prd/instrument.md); showing both suns also settles what the Solar Arc means (D3).
 
 **Open (owner)**
 
 - Default orientation: physical or mirrored (both liked).
 - Default view (D1): Float or Stand. The five-person script is in [`perf/m0-phone-test.md`](perf/m0-phone-test.md); the owner's own pick counts too.
-- What the Solar Arc means on the landing (D3).
 - Analytics (D8).
 - Real-phone frame rate: open the preview with `&perf=1` on a phone and note the model and the fps ("copy JSON"). The gate is at least 45 fps median at Standard.
 - When `?gl=1` becomes the default: Wave F, once the phone gate passes (skipped for now, it returns before the flip). The credits, the PWA reload fix and Wave A are already in.
-- Where the Instrument goes (Wave E): see its brief when it exists.
-
 ## Owner ideas, 2026-11-28
 
 | Idea | Verdict | Where |
