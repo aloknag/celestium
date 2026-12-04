@@ -132,6 +132,7 @@ class Renderer implements GlHandle {
     private hl: { name: PlanetName; t0: number } | null = null;     // the planet the Menu asked to show, and when
     private wan: { key: number; rows: Wanderer[] } = { key: NaN, rows: [] };
     private planetNow: PlanetFrame[] = [];                           // this frame's planets, for the labels and the published geometry
+    private sunScreen = { x: -1e4, y: -1e4, glow: 0 };                // the Sun's glow on screen (CSS px): the planets' markers keep off it
     private fitKey = '';
     private fitWant: Framing | null = null;                     // the solver's answer for the last camera, reused until the camera moves
     private fit: { ppu: number; cy: number } | null = null;   // the Earth's size and place, eased so a solver step never shows
@@ -458,6 +459,7 @@ class Renderer implements GlHandle {
         // The Sun passes in front of the text in some frames (Stand, at the user's noon): its glow gives way.
         const sun = project(view.vp, sunPos, w, h);
         this.sunDim = glareDim(distanceToRects(sun.x, sun.y, this.rects), SUN_GLOW * f.ppu);
+        this.sunScreen = { x: sun.x, y: sun.y, glow: SUN_GLOW * f.ppu };
 
         // The wanderers: on the ring at their true longitude, projected like the Sun. A highlight from the Menu runs its few seconds here.
         const hlAge = this.hl ? performance.now() - this.hl.t0 : 0;
@@ -544,7 +546,7 @@ class Renderer implements GlHandle {
             planets: this.planetNow.map(p => ({ n: p.name, lon: r1(p.lon), x: r1(p.x), y: r1(p.y), r: r1(p.look.core), g: r2(p.gain), hi: r2(p.hi), v: p.gain > 0.08 && !p.behindEarth ? 1 : 0 })),
             ringVis: this.scene.ringVisibility().ring,
             moonVis: this.scene.ringVisibility().moon,
-            labels: this.labels.boxes().map(l => ({ n: l.name, x: r1(l.cx), y: r1(l.cy), w: r1(l.w), h: r1(l.h), v: l.visible ? 1 : 0 })),
+            labels: this.labels.boxes().map(l => ({ n: l.name, x: r1(l.cx), y: r1(l.cy), w: r1(l.w), h: r1(l.h), v: l.visible ? 1 : 0, ...(l.o !== undefined ? { o: r2(l.o) } : {}) })),   // o: the opacity drawn, for the planets' names
         });
     }
 
@@ -579,6 +581,7 @@ class Renderer implements GlHandle {
             dist: s.dist, ringRadius: s.ringRadius, opacity: 1, rects: this.rects, dtMs: frame.dtMs,
             moon: { x: body.moon.x, y: body.moon.y, r: body.moon.r, earth: body.earth, hidden: body.moon.hidden, glyph: moonGlyph(frame.sky.elong, this.o.params.lat) },
             planets: planetLabels(this.planetNow),
+            sun: this.sunScreen,
             ...(ig ? { progress: (i: number, n: number) => labelProgress(ig.t, i, n) } : {}),
         });
         this.labels.setTitle(ig ? ig.parts.title : 0);

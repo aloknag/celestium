@@ -10,7 +10,9 @@ import type { PlanetLook } from '../lib/skyPlanetLook';
 import { planetDir } from '../lib/skyPlanets';
 import type { PlanetName, PlanetPos } from '../lib/skyPlanets';
 import type { Vec3 } from '../lib/vec';
-import type { Edge, PlanetLabelView } from './labels';
+import { edgeBeyond } from '../lib/skyEdgeMarkers';
+import type { Edge } from '../lib/skyEdgeMarkers';
+import type { PlanetLabelView } from './labels';
 import type { PlanetDraw } from './scene';
 import { PLANET_RING_PX } from './shaders/planets';
 
@@ -69,7 +71,7 @@ export function planetFrames(ps: PlanetPos[], e: PlanetEnv): PlanetFrame[] {
             forced,
             behindEarth: eyeDist > e.dist && Math.hypot(a.x - e.earth.x, a.y - e.earth.y) < e.earth.r + look.core,
             inGlare: Math.hypot(a.x - e.sun.x, a.y - e.sun.y) < GLARE * e.sun.glow,
-            edge: a.x < EDGE_MARGIN ? 'left' : a.x > e.w - EDGE_MARGIN ? 'right' : a.y < EDGE_MARGIN ? 'top' : a.y > e.h - EDGE_MARGIN ? 'bottom' : null,
+            edge: edgeBeyond(a.x, a.y, e.w, e.h, EDGE_MARGIN),
         };
     });
 }
@@ -97,8 +99,8 @@ export function planetLabels(fs: PlanetFrame[]): PlanetLabelView[] {
         dx: f.dx, dy: f.dy, far: f.far,
         priority: planetLabelPriority(f.mag, f.forced),
         forced: f.forced,
-        edge: f.forced ? f.edge : null,                                       // only the chosen planet is pinned to the edge, pointing the way
-        blocked: f.behindEarth || (f.mask < MASK_NAME && !(f.forced && f.edge)),
+        edge: f.edge !== null && f.mask < MASK_NAME ? f.edge : null,         // the ring is faded away at the screen edge: the name stands there as a marker
+        blocked: f.behindEarth || (f.mask < MASK_NAME && f.edge === null),            // faded by text, away from an edge: no name
         inGlare: f.inGlare,
     }));
 }

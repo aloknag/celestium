@@ -124,12 +124,29 @@ describe('planetLabels', () => {
         expect(chosen.r).toBe(PLANET_RING_PX + 2);                                // its ring is cleared
     });
 
-    it('stands only the chosen planet\'s name at the edge it is beyond, even though the ring is faded away there', () => {
+    it('stands any planet\'s name at the edge it is beyond, where the ring is faded away, and the chosen one\'s is marked as chosen', () => {
         const plain = planetLabels(planetFrames([at('Mars', 0)], env({ R: 100 })))[0];
         const chosen = planetLabels(planetFrames([at('Mars', 0)], env({ R: 100, highlight: { name: 'Mars', level: 1 } })))[0];
-        expect(plain.edge).toBeNull();
-        expect(plain.blocked).toBe(true);
+        expect(plain.edge).toBe('right');
+        expect(plain.blocked).toBe(false);
+        expect(plain.forced).toBe(false);
         expect(chosen.edge).toBe('right');
+        expect(chosen.forced).toBe(true);
         expect(chosen.blocked).toBe(false);
+    });
+
+    it('keeps the name where the planet is while the ring is still drawn well enough there, even inside the edge margin', () => {
+        const f = planetFrames([at('Mars', 0)], env({ R: 96 }))[0];                // 8 px from the edge: the ring is at three quarters
+        expect(f.edge).toBe('right');
+        expect(f.mask).toBeGreaterThan(0.6);
+        const l = planetLabels([f])[0];
+        expect(l.edge).toBeNull();
+        expect(l.blocked).toBe(false);
+    });
+
+    it('has no marker for a planet faded by text away from the edges: it is simply without a name there', () => {
+        const l = planetLabels(planetFrames([at('Mars', 0)], env({ rects: [{ x0: 300, y0: 190, x1: 340, y1: 210 }] })))[0];
+        expect(l.edge).toBeNull();
+        expect(l.blocked).toBe(true);
     });
 });

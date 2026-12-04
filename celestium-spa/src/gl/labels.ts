@@ -8,8 +8,11 @@ import { outwardCentre, visibleLabels } from '../lib/skyLabels';
 import { glyphPath } from '../lib/skyMoonGlyph';
 import type { MoonGlyph } from '../lib/skyMoonGlyph';
 import type { LabelBox, Placed } from '../lib/skyLabels';
+import { markerText, placeMarkers } from '../lib/skyEdgeMarkers';
+import type { Edge, MarkerIn } from '../lib/skyEdgeMarkers';
 import { project } from '../lib/mat4';
 import type { Mat4 } from '../lib/mat4';
+import { rectsOverlap } from '../lib/skyOverlayModel';
 import type { Rect } from '../lib/skyOverlayModel';
 import type { SectorLabel } from '../lib/skyRing';
 
@@ -24,12 +27,9 @@ const MOON_GAP_PX = 6;           // the Moon's label sits this far off the Moon'
 const MOON_COLOR = 'rgba(232,236,245,0.86)';
 const PLANET_GAP_PX = 7;         // a planet's name keeps this far off the planet's disc (and its halo), on the inside of the ring
 const HIGHLIT = 'rgba(255,206,138,0.97)';
-const PIN_PX = 18;               // a name standing at the screen edge keeps this far in
-const PIN_TEXT: Record<Edge, (name: string) => string> = {
-    left: n => `◂ ${n}`, right: n => `${n} ▸`, top: n => `▴ ${n}`, bottom: n => `▾ ${n}`,
-};
-
-export type Edge = 'left' | 'right' | 'top' | 'bottom';
+const GHOST = 0.02;              // a name this faint is not there: it neither hides another nor is hidden
+const SUN_KEEP_OUT = 0.6;        // of the Sun's glow radius: a marker keeps off the Sun's glow
+const rectOf = (b: LabelBox, pad = 0): Rect => ({ x0: b.cx - b.w / 2 - pad, y0: b.cy - b.h / 2 - pad, x1: b.cx + b.w / 2 + pad, y1: b.cy + b.h / 2 + pad });
 
 // One planet for its name: where its disc is on the screen (CSS px) and which way the inside of the ring lies from it.
 export interface PlanetLabelView {
@@ -40,8 +40,8 @@ export interface PlanetLabelView {
     far: number;                 // 0 on the near side of the ring .. 1 on the far side
     priority: number;            // lower wins a collision (planetLabelPriority)
     forced: boolean;             // highlighted from the Menu: shown over a crowd and the Sun's glow
-    edge: Edge | null;           // highlighted and beyond this screen edge: the name stands at the edge and points the way
-    blocked: boolean;            // cannot be shown at all: behind the Earth, or the ring is faded away there by text or the screen edge
+    edge: Edge | null;           // beyond this screen edge (the ring is faded away there): the name stands at the edge as a marker and points the way
+    blocked: boolean;            // cannot be shown at all: behind the Earth, or the ring is faded away there by text
     inGlare: boolean;            // inside the Sun's glow: hidden unless forced
 }
 
@@ -63,9 +63,10 @@ export interface LabelView {
         glyph: MoonGlyph;        // its phase as the Earth sees it
     };
     planets?: PlanetLabelView[];
+    sun?: { x: number; y: number; glow: number };   // the Sun's glow on screen (CSS px): markers keep off it
 }
 
-export interface LabelInfo { name: string; cx: number; cy: number; w: number; h: number; visible: boolean }
+export interface LabelInfo { name: string; cx: number; cy: number; w: number; h: number; visible: boolean; o?: number }   // o: the opacity drawn (planets' names only)
 
 export class Labels {
     private readonly wrap: HTMLDivElement;       // carries .gl-root: the scope of the GPU landing's stylesheet
@@ -92,6 +93,7 @@ export class Labels {
     private readonly pLast: Array<[number, number, number]> = [];
     private readonly pColor: string[] = [];
     private readonly pText: string[] = [];
+    private readonly pBox: Array<LabelBox | null> = [];               // where each name was last placed: a name that fades out is still there
 
     // labels are positioned on the unit ring (sectorLabels(1, 0)); update() scales them to the real one.
     constructor(host: HTMLElement, labels: SectorLabel[]) {
@@ -194,7 +196,13 @@ export class Labels {
             moonBox = { cx: c.x, cy: c.y, w: mw, h: mh };
         }
         const items: Placed[] = moonBox ? [...placed, { box: moonBox, priority: 0.5 }] : [...placed];
-        const planetBoxes = this.placePlanets(v, items);
+        // What a planet's marker at the screen edge keeps clear of, besides the overlay text: the Moon's name, the Sun's sector name, the Sun's glow.
+        const sunIdx = this.labels.findIndex(l => l.name === v.sunName);
+        const keepOff: Rect[] = [];
+        if (moonBox) keepOff.push(rectOf(moonBox));
+        if (sunIdx >= 0) keepOff.push(rectOf(placed[sunIdx].box));
+        if (v.sun) { const g = SUN_KEEP_OUT * v.sun.glow; keepOff.push({ x0: v.sun.x - g, y0: v.sun.y - g, x1: v.sun.x + g, y1: v.sun.y + g }); }
+        const planetBoxes = this.placePlanets(v, items, keepOff);
         const vis = visibleLabels(items, v.rects, v.cssW, v.cssH);
         let moonVis = moonBox !== null && vis[placed.length] === true;
         if (moonVis && moonBox && v.moon) {                      // never over the Earth's disc, and not for a Moon the Earth hides
@@ -222,7 +230,11 @@ export class Labels {
             this.info.push({ name: l.name, cx: p.box.cx, cy: p.box.cy, w: p.box.w, h: p.box.h, visible: vis[i] });
         });
         if (moonBox && v.moon) this.updateMoon(v, moonBox, moonVis, k);
-        this.updatePlanets(v, planetBoxes, vis, k);
+        // The names a planet's must never be drawn over, as drawn this frame: the Moon's and the Sun's sector's.
+        const stronger: Array<{ rect: Rect; o: number }> = [];
+        if (moonBox) stronger.push({ rect: rectOf(moonBox, 2), o: v.opacity * this.moonShown });
+        if (sunIdx >= 0) stronger.push({ rect: rectOf(placed[sunIdx].box, 2), o: (1 - 0.5 * placed[sunIdx].far) * v.opacity * this.shown[sunIdx] });
+        this.updatePlanets(v, planetBoxes, vis, k, stronger);
     }
 
     private measurePlanet(i: number): void {
@@ -231,11 +243,12 @@ export class Labels {
         this.pSize[i] = [w > 0 ? w : (el.textContent ?? '').length * 6.6, h > 0 ? h : 11];
     }
 
-    // The planets' names: just inside the ring, off the disc. Each that can be shown is added to the shared list for the
-    // collision pass (the brighter planet wins when two sit within a name's width, the highlighted one always); one that
-    // cannot (behind the Earth, faded by text or the screen edge, in the Sun's glow unless highlighted, over the Earth's
-    // disc) takes no room in it.
-    private placePlanets(v: LabelView, items: Placed[]): Array<{ box: LabelBox; at: number } | null> {
+    // The planets' names. One that is on the screen stands just inside the ring, off its disc; one beyond a screen edge (a phone crops the
+    // ring at the sides) stands at that edge as a marker, level with it, with an arrow, kept off the overlay text, off the Moon's name,
+    // the Sun's sector name and the Sun's glow, and off the other markers. Each that can be shown joins the shared list for the
+    // collision pass, where the brighter planet wins (the chosen one always); one that cannot be shown (behind the Earth, faded by text,
+    // in the Sun's glow unless chosen, over the Earth's disc) takes no room in it.
+    private placePlanets(v: LabelView, items: Placed[], keepOff: Rect[]): Array<{ box: LabelBox; at: number } | null> {
         const ps = v.planets ?? [];
         while (this.pEls.length < ps.length) {
             const i = this.pEls.length;
@@ -250,50 +263,73 @@ export class Labels {
             this.pColor.push('');
             this.pText.push(ps[i].name);
             this.pSize.push([ps[i].name.length * 6.6, 11]);
+            this.pBox.push(null);
             this.measurePlanet(i);
         }
         const earth = v.moon?.earth;
-        return ps.map((p, i) => {
-            const text = p.edge ? PIN_TEXT[p.edge](p.name) : p.name;
+        const placed: Array<{ box: LabelBox; at: number } | null> = ps.map(() => null);
+        const markers: MarkerIn[] = [];
+        ps.forEach((p, i) => {
+            const text = p.edge ? markerText(p.edge, p.name) : p.name;
             if (text !== this.pText[i]) { this.pEls[i].textContent = text; this.pText[i] = text; this.measurePlanet(i); }
-            if (p.blocked || (p.inGlare && !p.forced)) return null;
             const [w, h] = this.pSize[i];
-            if (p.edge) {                                                // a chosen planet beyond the screen edge: its name stands at the edge and points the way
-                const lo = (half: number) => PIN_PX + half, hi = (len: number, half: number) => len - PIN_PX - half;
-                const cx = p.edge === 'left' ? lo(w / 2) : p.edge === 'right' ? hi(v.cssW, w / 2) : Math.min(hi(v.cssW, w / 2), Math.max(lo(w / 2), p.x));
-                const cy = p.edge === 'top' ? lo(h / 2) : p.edge === 'bottom' ? hi(v.cssH, h / 2) : Math.min(hi(v.cssH, h / 2), Math.max(lo(h / 2), p.y));
-                const box: LabelBox = { cx, cy, w, h };
-                items.push({ box, priority: p.priority });
-                return { box, at: items.length - 1 };
+            if (p.edge) {
+                if (!p.blocked) markers.push({ id: i, edge: p.edge, x: p.x, y: p.y, w, h, priority: p.priority });
+                return;
             }
+            if (p.blocked || (p.inGlare && !p.forced)) return;
             const c = outwardCentre({ x: p.x, y: p.y }, { x: p.dx, y: p.dy }, w, h, p.r + PLANET_GAP_PX);
             if (earth) {
                 const nx = Math.max(c.x - w / 2, Math.min(earth.x, c.x + w / 2)), ny = Math.max(c.y - h / 2, Math.min(earth.y, c.y + h / 2));
-                if (Math.hypot(nx - earth.x, ny - earth.y) < earth.r + 3) return null;
+                if (Math.hypot(nx - earth.x, ny - earth.y) < earth.r + 3) return;
             }
             const box: LabelBox = { cx: c.x, cy: c.y, w, h };
             items.push({ box, priority: p.priority });
-            return { box, at: items.length - 1 };
+            placed[i] = { box, at: items.length - 1 };
         });
+        const names = placed.flatMap(p => (p ? [rectOf(p.box)] : []));                    // the names of planets on the screen are fixed to their discs: a marker moves, they do not
+        for (const s of placeMarkers(markers, [...v.rects, ...keepOff, ...names], v.cssW, v.cssH)) {       // already clear of each other and of the text, so no extra clearance is asked of them
+            const [w, h] = this.pSize[s.id];
+            const box: LabelBox = { cx: s.cx, cy: s.cy, w, h };
+            items.push({ box, priority: ps[s.id].priority });
+            placed[s.id] = { box, at: items.length - 1 };
+        }
+        return placed;
     }
 
-    private updatePlanets(v: LabelView, placed: Array<{ box: LabelBox; at: number } | null>, vis: boolean[], k: number): void {
-        (v.planets ?? []).forEach((p, i) => {
-            const el = this.pEls[i], pl = placed[i];
+    // The fade and the writes for the planets' names. No ghosts: a name that overlaps a stronger one that is drawn (the Moon's, the Sun's
+    // sector's, a brighter planet's, the one chosen) is not drawn at all from this frame on, whatever its fade was doing, so one name
+    // never shows through another while it fades out.
+    private updatePlanets(v: LabelView, placed: Array<{ box: LabelBox; at: number } | null>, vis: boolean[], k: number, stronger: Array<{ rect: Rect; o: number }>): void {
+        const ps = v.planets ?? [];
+        const o = ps.map((p, i) => {
+            const pl = placed[i];
+            if (pl) this.pBox[i] = pl.box;
             const visible = pl !== null && vis[pl.at] === true;
             this.pShown[i] += ((visible ? 1 : 0) - this.pShown[i]) * k;
             if (Math.abs(this.pShown[i] - (visible ? 1 : 0)) < 0.004) this.pShown[i] = visible ? 1 : 0;
-            const o = (1 - 0.5 * p.far) * v.opacity * this.pShown[i] * (v.progress ? v.progress(this.labels.length - 1, this.labels.length) : 1);
+            return (p.edge ? 1 : 1 - 0.5 * p.far) * v.opacity * this.pShown[i] * (v.progress ? v.progress(this.labels.length - 1, this.labels.length) : 1);
+        });
+        const drawn = stronger.filter(s => s.o > GHOST).map(s => s.rect);
+        const order = ps.map((_, i) => i).sort((a, b) => ps[a].priority - ps[b].priority || a - b);
+        for (const i of order) {
+            const box = this.pBox[i];
+            if (!box || o[i] <= GHOST) continue;
+            const r = rectOf(box, 2);
+            if (drawn.some(d => rectsOverlap(r, d))) { o[i] = 0; this.pShown[i] = 0; } else drawn.push(r);
+        }
+        ps.forEach((p, i) => {
+            const el = this.pEls[i], pl = placed[i];
             const last = this.pLast[i];
-            const color = p.forced ? HIGHLIT : p.color;
+            const color = p.forced ? HIGHLIT : p.edge ? DIM : p.color;
             if (color !== this.pColor[i]) { el.style.color = color; this.pColor[i] = color; }
-            if (pl && this.pShown[i] > 0 && (Math.abs(last[0] - pl.box.cx) > MOVE_PX || Math.abs(last[1] - pl.box.cy) > MOVE_PX)) {   // no writes for a name nobody can see
+            if (pl && o[i] > 0 && (Math.abs(last[0] - pl.box.cx) > MOVE_PX || Math.abs(last[1] - pl.box.cy) > MOVE_PX)) {   // no writes for a name nobody can see
                 el.style.transform = `translate3d(${pl.box.cx.toFixed(1)}px,${pl.box.cy.toFixed(1)}px,0) translate(-50%,-50%)`;
                 last[0] = pl.box.cx; last[1] = pl.box.cy;
             }
-            if (Math.abs(last[2] - o) > 0.01) { el.style.opacity = o.toFixed(2); last[2] = o; }
+            if (Math.abs(last[2] - o[i]) > 0.01) { el.style.opacity = o[i].toFixed(2); last[2] = o[i]; }
             const [w, h] = this.pSize[i];
-            this.info.push({ name: p.name, cx: pl ? pl.box.cx : p.x, cy: pl ? pl.box.cy : p.y, w, h, visible });
+            this.info.push({ name: p.name, cx: pl ? pl.box.cx : p.x, cy: pl ? pl.box.cy : p.y, w, h, visible: pl !== null && vis[pl.at] === true, o: o[i] });
         });
     }
 
