@@ -23,8 +23,9 @@ const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 
 // From apparent magnitude: +2 and fainter is the smallest, -4.5 and brighter the largest. Venus (about -4) and Jupiter
 // (-2 to -3) come out clearly ahead of Mercury, Mars and Saturn on an ordinary night; Mars at a close opposition
-// (-2) or Mercury at its best (-1) get larger with their light, as they should. (No bare utility-class words in comments or
-// strings in src/lib: the main Tailwind config scans it, and a word like "grow" would add a rule to the default route's stylesheet.)
+// (-2) or Mercury at its best (-1) get larger with their light, as they should. (Keep words that are also Tailwind utility
+// names out of comments and strings in src/lib: the main Tailwind config scans it, and each one adds a rule to the default
+// route's stylesheet. Check the built main CSS against the last wave's.)
 export function planetLook(mag: number): PlanetLook {
     const b = clamp01((2.0 - mag) / 6.5);
     return { core: 1.35 + 2.1 * b, halo: 0.03 + 0.55 * b * b, gain: 0.6 + 0.6 * b };
