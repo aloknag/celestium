@@ -69,14 +69,16 @@ for (const route of ROUTES) {
         const a = await shoot(MAIN, w, h, REDUCED, route), a2 = await shoot(MAIN, w, h, REDUCED, route), b = await shoot(BRANCH, w, h, REDUCED, route);
         const [ra, ra2, rb] = await Promise.all([raw(a.png, 2 * w, 2 * h), raw(a2.png, 2 * w, 2 * h), raw(b.png, 2 * w, 2 * h)]);
         const noise = compare(ra, ra2), delta = compare(ra, rb);
-        const gpuRequests = b.requests.filter((u) => (/\/(tex|data)\//.test(u) && !/\/src\/|@vite|node_modules/.test(u)) || /\/assets\/(pages|gl)-/.test(u));
+        const gpuRequests = b.requests.filter((u) => /\/(tex|data)\//.test(u) && !/\/src\/|@vite|node_modules/.test(u));
+        // as many scripts and sheets as main asks for: no lazy chunk, whatever it is called
+        const assets = (r) => r.requests.filter((u) => /\/assets\/.*\.(js|css)$/.test(u) && !/workbox-window/.test(u)).length;   // this branch's PWA reload fix
         const newErrors = b.errors.filter((e) => !a.errors.includes(e));     // the old HUD's own messages are main's too
         const pixelsOk = delta.n === 0;
-        const ok = pixelsOk && a.dom.text === b.dom.text && !b.dom.gl && !b.dom.frames && !b.dom.perf && b.dom.canvases === a.dom.canvases && gpuRequests.length === 0 && newErrors.length === 0;
+        const ok = pixelsOk && a.dom.text === b.dom.text && !b.dom.gl && !b.dom.frames && !b.dom.perf && b.dom.canvases === a.dom.canvases && gpuRequests.length === 0 && assets(b) === assets(a) && newErrors.length === 0;
         if (!ok) failed++;
-        console.log(`${ok ? 'PASS' : 'FAIL'}  /${route} ${w}x${h}@2x  filtered pixels off by more than 3 levels: main vs main ${noise.n} (largest step ${noise.max}), main vs branch ${delta.n} (largest step ${delta.max})  text equal ${a.dom.text === b.dom.text}  GPU canvas ${b.dom.gl}  chips ${b.dom.frames}  canvases ${a.dom.canvases}/${b.dom.canvases}  GPU, texture, star or new-page requests ${gpuRequests.length}  new console errors ${newErrors.length}`);
+        console.log(`${ok ? 'PASS' : 'FAIL'}  /${route} ${w}x${h}@2x  filtered pixels off by more than 3 levels: main vs main ${noise.n} (largest step ${noise.max}), main vs branch ${delta.n} (largest step ${delta.max})  text equal ${a.dom.text === b.dom.text}  GPU canvas ${b.dom.gl}  chips ${b.dom.frames}  canvases ${a.dom.canvases}/${b.dom.canvases}  texture or star requests ${gpuRequests.length}  scripts and sheets ${assets(a)}/${assets(b)}  new console errors ${newErrors.length}`);
     }
 }
 await browser.close();
-console.log(failed ? `\n${failed} FAILED` : '\nDefault /, /cosmos and /help: same DOM text, same canvas count, no GPU or new-page request, no GPU canvas, and no filtered pixel more than 3 levels from main, at 6 viewports.');
+console.log(failed ? `\n${failed} FAILED` : '\nDefault /, /cosmos and /help: same DOM text, same canvas count, no lazy chunk, texture or star request, no GPU canvas, and no filtered pixel more than 3 levels from main, at 6 viewports.');
 process.exit(failed ? 1 : 0);
