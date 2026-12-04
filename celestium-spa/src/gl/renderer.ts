@@ -46,8 +46,7 @@ import { attachKeys } from './keys';
 import type { Keys } from './keys';
 import { Labels } from './labels';
 import { PerfMonitor } from './perf';
-import { planetDraws, planetFrames, planetLabels } from './planets';
-import type { PlanetFrame } from './planets';
+import { PlanetLayer } from './planets';
 import { Scene } from './scene';
 import type { SceneState } from './scene';
 
@@ -131,7 +130,7 @@ class Renderer implements GlHandle {
     private readonly astro = { earth: memoByTime(earthOrientation), sun: memoByTime(sunDirection), moon: memoByTime(moonState), skyRot: memoByTime(eqjToScene), gal: memoByTime(galacticToScene), planets: planetMemo() };
     private hl: { name: PlanetName; t0: number } | null = null;     // the planet the Menu asked to show, and when
     private wan: { key: number; rows: Wanderer[] } = { key: NaN, rows: [] };
-    private planetNow: PlanetFrame[] = [];                           // this frame's planets, for the labels and the published geometry
+    private readonly layer = new PlanetLayer();                       // the planets on the screen: the discs, their names, the published geometry
     private sunScreen = { x: -1e4, y: -1e4, glow: 0 };                // the Sun's glow on screen (CSS px): the planets' markers keep off it
     private fitKey = '';
     private fitWant: Framing | null = null;                     // the solver's answer for the last camera, reused until the camera moves
@@ -465,7 +464,7 @@ class Renderer implements GlHandle {
         const hlAge = this.hl ? performance.now() - this.hl.t0 : 0;
         if (this.hl && hlAge >= HIGHLIGHT_MS) this.hl = null;
         const earthAt = project(view.vp, [0, 0, 0], w, h);
-        this.planetNow = planetFrames(this.astro.planets(frame.date), {
+        this.layer.update(this.astro.planets(frame.date), {
             vp: view.vp, eye: view.eye, dist: view.dist, R, w, h, rects: this.rects,
             earth: { x: earthAt.x, y: earthAt.y, r: (h / 2) / (view.dist * Math.tan((view.fovYDeg * Math.PI) / 360)) },
             sun: { x: sun.x, y: sun.y, glow: SUN_GLOW * f.ppu },
@@ -481,7 +480,7 @@ class Renderer implements GlHandle {
             moonPos, moonRot: moon.matrix, moonRadius: MOON_EARTH_RATIO, earthshine: moon.earthshine,
             skyRot: this.astro.skyRot(frame.date), sceneToGal,
             ringRadius: R, moonRingRadius: f.moonRingRadius, sunLon: frame.sky.sunLon, sunSector: sectorAt(frame.sky.sunLon),
-            planets: planetDraws(this.planetNow),
+            planets: this.layer.draws,
             timeSec: frame.reduced ? 0 : frame.tSec, cloudSpin: frame.reduced ? 0 : frame.tSec * 1.5e-4,
             twinkle: !frame.reduced,
             fx: { sun: this.sunDim * parts.sun, ring: parts.ring, moon: parts.moon, stars: parts.stars, milkyWay: parts.milkyWay, earth: parts.earth, lights: parts.lights, atmosphere: parts.atmosphere },
@@ -543,7 +542,7 @@ class Renderer implements GlHandle {
             rects: this.rects,
             pitch: r1(this.cam.pitch), swing: r1(this.swing.value),
             heading: this.heading && { yaw: this.heading.yawDeg, sunAz: this.heading.sunAzDeg, lit: Math.round(this.heading.lit * 100) / 100, bandLat: r1(this.heading.bandLatDeg) },
-            planets: this.planetNow.map(p => ({ n: p.name, lon: r1(p.lon), x: r1(p.x), y: r1(p.y), r: r1(p.look.core), g: r2(p.gain), hi: r2(p.hi), v: p.gain > 0.08 && !p.behindEarth ? 1 : 0 })),
+            planets: this.layer.frames.map(p => ({ n: p.name, lon: r1(p.lon), x: r1(p.x), y: r1(p.y), r: r1(p.look.core), g: r2(p.gain), hi: r2(p.hi), v: p.gain > 0.08 && !p.behindEarth ? 1 : 0 })),
             ringVis: this.scene.ringVisibility().ring,
             moonVis: this.scene.ringVisibility().moon,
             labels: this.labels.boxes().map(l => ({ n: l.name, x: r1(l.cx), y: r1(l.cy), w: r1(l.w), h: r1(l.h), v: l.visible ? 1 : 0, ...(l.o !== undefined ? { o: r2(l.o) } : {}) })),   // o: the opacity drawn, for the planets' names
@@ -580,7 +579,7 @@ class Renderer implements GlHandle {
             vp: s.vp, cssW: this.cssW, cssH: this.cssH, sunName: constellationAtLongitude(frame.sky.sunLon),
             dist: s.dist, ringRadius: s.ringRadius, opacity: 1, rects: this.rects, dtMs: frame.dtMs,
             moon: { x: body.moon.x, y: body.moon.y, r: body.moon.r, earth: body.earth, hidden: body.moon.hidden, glyph: moonGlyph(frame.sky.elong, this.o.params.lat) },
-            planets: planetLabels(this.planetNow),
+            planets: this.layer.views,
             sun: this.sunScreen,
             ...(ig ? { progress: (i: number, n: number) => labelProgress(ig.t, i, n) } : {}),
         });

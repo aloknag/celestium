@@ -30,6 +30,9 @@ const HIGHLIT = 'rgba(255,206,138,0.97)';
 const GHOST = 0.02;              // a name this faint is not there: it neither hides another nor is hidden
 const SUN_KEEP_OUT = 0.6;        // of the Sun's glow radius: a marker keeps off the Sun's glow
 const rectOf = (b: LabelBox, pad = 0): Rect => ({ x0: b.cx - b.w / 2 - pad, y0: b.cy - b.h / 2 - pad, x1: b.cx + b.w / 2 + pad, y1: b.cy + b.h / 2 + pad });
+// the same rectangles to within half a pixel
+const sameRects = (a: Rect[], b: Rect[]): boolean => a.length === b.length && a.every((r, i) =>
+    Math.abs(r.x0 - b[i].x0) <= 0.5 && Math.abs(r.y0 - b[i].y0) <= 0.5 && Math.abs(r.x1 - b[i].x1) <= 0.5 && Math.abs(r.y1 - b[i].y1) <= 0.5);
 
 // One planet for its name: where its disc is on the screen (CSS px) and which way the inside of the ring lies from it.
 export interface PlanetLabelView {
@@ -94,6 +97,7 @@ export class Labels {
     private readonly pColor: string[] = [];
     private readonly pText: string[] = [];
     private readonly pBox: Array<LabelBox | null> = [];               // where each name was last placed: a name that fades out is still there
+    private pPlaced: { views: PlanetLabelView[]; rects: Rect[]; keepOff: Rect[]; boxes: Array<LabelBox | null> } | null = null;   // the last placement, reused while nothing it depends on moved
 
     // labels are positioned on the unit ring (sectorLabels(1, 0)); update() scales them to the real one.
     constructor(host: HTMLElement, labels: SectorLabel[]) {
@@ -172,6 +176,7 @@ export class Labels {
             const mw = this.moonEl.offsetWidth, mh = this.moonEl.offsetHeight;
             if (mw > 0) this.moonSize = [mw, mh > 0 ? mh : 11];
             this.pEls.forEach((_, i) => this.measurePlanet(i));
+            this.pPlaced = null;                       // widths may have changed
         }
         const R = v.ringRadius;
         const placed = this.labels.map((l, i) => {
@@ -266,6 +271,14 @@ export class Labels {
             this.pBox.push(null);
             this.measurePlanet(i);
         }
+        const last = this.pPlaced;                     // the same planets (the same screen data) and nothing the markers keep off has moved
+        if (last && last.views === ps && last.rects === v.rects && sameRects(last.keepOff, keepOff)) {
+            return last.boxes.map((box, i) => {
+                if (!box) return null;
+                items.push({ box, priority: ps[i].priority });
+                return { box, at: items.length - 1 };
+            });
+        }
         const earth = v.moon?.earth;
         const placed: Array<{ box: LabelBox; at: number } | null> = ps.map(() => null);
         const markers: MarkerIn[] = [];
@@ -294,6 +307,7 @@ export class Labels {
             items.push({ box, priority: ps[s.id].priority });
             placed[s.id] = { box, at: items.length - 1 };
         }
+        this.pPlaced = { views: ps, rects: v.rects, keepOff, boxes: placed.map(p => (p ? p.box : null)) };
         return placed;
     }
 

@@ -3,7 +3,7 @@ import type { Mat4 } from '../lib/mat4';
 import type { Rect } from '../lib/skyOverlayModel';
 import { PLANET_NAMES, planetPositions } from '../lib/skyPlanets';
 import type { PlanetPos } from '../lib/skyPlanets';
-import { planetDraws, planetFrames, planetLabels } from './planets';
+import { PlanetLayer, planetDraws, planetFrames, planetLabels } from './planets';
 import type { PlanetEnv } from './planets';
 import { PLANET_RING_PX } from './shaders/planets';
 
@@ -80,6 +80,46 @@ describe('planetFrames', () => {
         const fs = planetFrames(ps, env({ highlight: { name: 'Venus', level: 0.7 } }));
         expect(fs.map(f => [f.name, f.forced, f.hi])).toEqual([['Mars', false, 0], ['Venus', true, 0.7]]);
         expect(planetFrames(ps, env({ highlight: { name: 'Venus', level: 0.7 }, R: 100 }))[1].hi).toBe(0);      // beyond the edge there is nothing to ring
+    });
+});
+
+describe('PlanetLayer', () => {
+    const ps = [at('Mars', 0), at('Venus', 90)];
+    const nudged = (dx: number): Mat4 => { const m = [...VP]; m[12] = dx / 200; return m; };       // the whole picture moved by dx px
+    const fresh = (layer: PlanetLayer, e: PlanetEnv, positions = ps) => { const before = layer.frames; layer.update(positions, e); return layer.frames !== before; };
+    const laid: Rect[] = [];                                       // the renderer keeps one array until the screen is laid out again
+    const still = (o: Partial<PlanetEnv> = {}) => env({ rects: laid, ...o });
+
+    it('keeps the same frames, draws and names while the picture has not moved a quarter of a pixel', () => {
+        const layer = new PlanetLayer();
+        expect(fresh(layer, still())).toBe(true);
+        const { draws, views } = layer;
+        expect(fresh(layer, still())).toBe(false);
+        expect(fresh(layer, still({ vp: nudged(0.2) }))).toBe(false);
+        expect(layer.draws).toBe(draws);
+        expect(layer.views).toBe(views);
+    });
+
+    it('works them out again once the ring has moved a quarter of a pixel from where they were worked out, however slowly it crept there', () => {
+        const layer = new PlanetLayer();
+        layer.update(ps, still());
+        expect(fresh(layer, still({ vp: nudged(0.15) }))).toBe(false);
+        expect(fresh(layer, still({ vp: nudged(0.3) }))).toBe(true);                     // from the first position, not from the last look
+    });
+
+    it('also for new positions, another highlight or level of it, the ignition, new text rectangles or screen size', () => {
+        const layer = new PlanetLayer();
+        const rects: Rect[] = [];
+        layer.update(ps, env({ rects }));
+        expect(fresh(layer, env({ rects }), [...ps])).toBe(true);                         // the ephemeris moved on
+        layer.update(ps, env({ rects }));
+        expect(fresh(layer, env({ rects, highlight: { name: 'Mars', level: 0.5 } }))).toBe(true);
+        expect(fresh(layer, env({ rects, highlight: { name: 'Mars', level: 0.6 } }))).toBe(true);
+        expect(fresh(layer, env({ rects, highlight: { name: 'Venus', level: 0.6 } }))).toBe(true);
+        expect(fresh(layer, env({ rects, highlight: { name: 'Venus', level: 0.6 } }))).toBe(false);
+        expect(fresh(layer, env({ rects, reveal: 0.5 }))).toBe(true);
+        expect(fresh(layer, env({ rects: [] , reveal: 0.5 }))).toBe(true);                 // another array: the text was laid out again
+        expect(fresh(layer, env({ rects, reveal: 0.5, w: 401 }))).toBe(true);
     });
 });
 

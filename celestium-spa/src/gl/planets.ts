@@ -104,3 +104,33 @@ export function planetLabels(fs: PlanetFrame[]): PlanetLabelView[] {
         inGlare: f.inGlare,
     }));
 }
+
+// The planets' screen data, worked out again only when their picture would change, like the ring's own fade: the ring has moved a
+// quarter of a pixel under one of them (or the Sun or the Earth has, which decide who is in the glare or behind), the ephemeris
+// has moved on, the highlight or the ignition is running, or the text or the screen changed. The idle sway moves the ring about a
+// twentieth of a pixel a frame, so a still sky costs a few projections a frame and nothing else, which matters on a slow phone.
+const MOVE_PX = 0.25;
+
+export class PlanetLayer {
+    frames: PlanetFrame[] = [];
+    draws: PlanetDraw[] = [];
+    views: PlanetLabelView[] = [];
+    private seen: { ps: PlanetPos[]; rects: Rect[]; w: number; h: number; reveal: number; name: PlanetName | null; level: number; at: number[] } | null = null;
+
+    update(ps: PlanetPos[], e: PlanetEnv): void {
+        const at: number[] = [e.sun.x, e.sun.y, e.earth.x, e.earth.y];
+        for (const p of ps) {
+            const d = planetDir(p.lon);
+            const s = project(e.vp, [d[0] * e.R, d[1] * e.R, 0], e.w, e.h);
+            at.push(s.x, s.y);
+        }
+        const name = e.highlight?.name ?? null, level = e.highlight?.level ?? 0;
+        const was = this.seen;
+        if (was && was.ps === ps && was.rects === e.rects && was.w === e.w && was.h === e.h && was.reveal === e.reveal && was.name === name && was.level === level
+            && was.at.length === at.length && was.at.every((v, i) => Math.abs(v - at[i]) <= MOVE_PX)) return;
+        this.frames = planetFrames(ps, e);
+        this.draws = planetDraws(this.frames);
+        this.views = planetLabels(this.frames);
+        this.seen = { ps, rects: e.rects, w: e.w, h: e.h, reveal: e.reveal, name, level, at };
+    }
+}

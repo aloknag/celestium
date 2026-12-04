@@ -86,6 +86,7 @@ export class Scene {
     private readonly planetPos = new Float32Array(20);          // the planets' uniform arrays: five vec4 each, reused every frame
     private readonly planetTint = new Float32Array(20);
     private readonly planetShape = new Float32Array(20);
+    private planetShown: PlanetDraw[] | null = null;          // whose values the planets' uniforms hold
     private target: Target | null = null;
     private bloomA: Target | null = null;
     private bloomB: Target | null = null;
@@ -404,7 +405,9 @@ export class Scene {
         if (s.planets.length > 0) {                                // the wanderers: one instanced draw, screen-sized discs at their depth on the ring
             const p = this.p.planets;
             const n = Math.min(5, s.planets.length);
-            for (let i = 0; i < n; i++) {
+            const fill = this.planetShown !== s.planets;            // the uniforms stay with the program: filled again when the planets' data is new
+            this.planetShown = s.planets;
+            for (let i = 0; fill && i < n; i++) {
                 const q = s.planets[i];
                 const d = Math.hypot(s.eye[0] - q.pos[0], s.eye[1] - q.pos[1], s.eye[2] - q.pos[2]);
                 const halfCss = Math.max(q.coreCss * PLANET_HALO_REACH, PLANET_RING_PX + 8);
@@ -422,9 +425,11 @@ export class Scene {
             gl.uniformMatrix4fv(p.loc('uVP'), false, s.vp);
             gl.uniform3fv(p.loc('uRight'), s.right);
             gl.uniform3fv(p.loc('uUp'), s.up);
-            gl.uniform4fv(p.loc('uPos'), this.planetPos);
-            gl.uniform4fv(p.loc('uTint'), this.planetTint);
-            gl.uniform4fv(p.loc('uShape'), this.planetShape);
+            if (fill) {
+                gl.uniform4fv(p.loc('uPos'), this.planetPos);
+                gl.uniform4fv(p.loc('uTint'), this.planetTint);
+                gl.uniform4fv(p.loc('uShape'), this.planetShape);
+            }
             gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
         }
         gl.disable(gl.DEPTH_TEST);
