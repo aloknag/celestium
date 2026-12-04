@@ -43,7 +43,7 @@ export const CoordinateLine = memo(function CoordinateLine({ aeon, epoch, alpha,
         epoch,
         alpha: alpha === 'NULL' ? <span className="text-[#f0958a]">NULL</span> : <Rolling value={alpha} />,
         lambda: <Rolling value={lambda} />,
-        rho: <><Rolling value={rho} /><span className="text-night-dim">°</span></>,
+        rho: <><Rolling value={rho} snap={1} /><span className="text-night-dim">°</span></>,
     };
     const spoken: Record<SymbolKey, string> = { aeon, epoch, alpha, lambda, rho: `${rho}°` };
     const live: Record<SymbolKey, string> = {

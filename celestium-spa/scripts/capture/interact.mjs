@@ -1302,6 +1302,26 @@ if (want('instrument')) {
         await ctx.close();
     }
 
+    // ρ's third decimal changes four times a second: it snaps (a roll would be caught half way); slower digits roll.
+    {
+        const { ctx, page } = await pageAt('/cosmos?gl=1');
+        await wait(page, 2500);
+        const seen = await page.evaluate(() => new Promise((done) => {
+            let samples = 0, last = 0, rest = 0;
+            const values = new Set();
+            const tick = () => {
+                const digits = [...document.querySelector('[data-symbol="rho"] > span > span').children];
+                values.add(digits.map((d) => d.textContent).join(''));
+                last += digits[digits.length - 1].getAnimations({ subtree: true }).length;
+                rest += digits.slice(0, -1).reduce((n, d) => n + d.getAnimations({ subtree: true }).length, 0);
+                if (++samples < 100) setTimeout(tick, 50); else done({ last, rest, values: values.size });
+            };
+            tick();
+        }));
+        check('ρ: the third decimal snaps, the slower digits roll', seen.values > 5 && seen.last === 0 && seen.rest > 0, JSON.stringify(seen));
+        await ctx.close();
+    }
+
     // Every symbol: keyboard reachable, named, with a card; Escape closes it; the dial dims the rest.
     {
         const { ctx, page, errors } = await pageAt('/cosmos?gl=1', { at: '2026-12-04T14:00:00Z' });
