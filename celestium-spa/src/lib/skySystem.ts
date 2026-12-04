@@ -68,12 +68,12 @@ export function systemStage(w: number, h: number): Rect {
 
 export interface SystemFit { cx: number; cy: number; rPx: number; pitchDeg: number }
 
-// The ring as large as the stage allows, tipped so that its ellipse suits the stage's shape (more steeply from above on a
-// tall screen), allowing for the near side of the ellipse looming a little larger than the far one.
-export function systemFit(w: number, h: number): SystemFit {
+// The ring as large as the stage allows at the view's tilt (given, or else one whose ellipse suits the stage's shape: more
+// steeply from above on a tall screen), allowing for the near side of the ellipse looming a little larger than the far one.
+export function systemFit(w: number, h: number, tiltDeg: number | null = null): SystemFit {
     const s = systemStage(w, h);
     const halfW = (s.x1 - s.x0) / 2 - (w < 560 ? NAME_BESIDE.narrow : NAME_BESIDE.wide), halfH = (s.y1 - s.y0) / 2 - NAME_ABOVE;
-    const pitchDeg = Math.min(68, Math.max(w >= h ? 50 : 35, Math.asin(Math.min(1, halfH / halfW)) / RAD));
+    const pitchDeg = tiltDeg ?? Math.min(68, Math.max(w >= h ? 50 : 35, Math.asin(Math.min(1, halfH / halfW)) / RAD));
     const sin = Math.sin(pitchDeg * RAD);
     const loom = (r: number) => (Math.cos(pitchDeg * RAD) * r * Math.tan((FOV_Y_DEG / 2) * RAD)) / (h / 2);
     let rPx = Math.min(halfW, halfH / sin);

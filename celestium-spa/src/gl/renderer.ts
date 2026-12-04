@@ -422,15 +422,16 @@ class Renderer implements GlHandle {
         return (Math.atan2(v.eye[1] + t * d[1], v.eye[0] + t * d[0]) * 180) / Math.PI;
     }
 
-    // A tap: on the Sun in an Earth view it goes to System; there, on the Earth it comes back, on a planet it draws or drops its
-    // sight line. true when the tap was used.
+    // A tap: on the Sun in an Earth view it goes to System; there, the nearest body wins: the Earth takes you back, a planet draws
+    // or drops its sight line (a planet near opposition stands right by the Earth). true when the tap was used.
     private tap(x: number, y: number): boolean {
         const near = (p: { x: number; y: number }, r: number) => Math.hypot(x - p.x, y - p.y) <= r;
         if (this.system.on) {
             const f = this.systemFrame;
             if (!f || this.system.m < 1) return false;
-            if (near(f.earth, Math.max(24, f.earth.r + 10))) { this.setFrame(this.system.back); return true; }
-            const p = f.spots.find(q => near(q, 22));
+            const far = (p: { x: number; y: number }) => Math.hypot(x - p.x, y - p.y);
+            const p = f.spots.filter(q => near(q, 22)).sort((a, b) => far(a) - far(b))[0];
+            if (near(f.earth, Math.max(24, f.earth.r + 10)) && !(p && far(p) < far(f.earth))) { this.setFrame(this.system.back); return true; }
             if (p) this.system.focus = this.system.focus === p.name ? null : p.name;
             return p !== undefined;
         }

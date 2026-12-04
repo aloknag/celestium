@@ -1081,6 +1081,17 @@ if (want('system')) {
         check('system: sight lines: no console errors', errors.length === 0, errors.join(' | '));
         await ctx.close();
     }
+    {   // at opposition Mars stands right by the Earth: the nearest body takes the tap
+        const { ctx, page, errors } = await open('intro=0&cap=1&frame=system&t=2027-02-19T16:00:00Z', { w: 320, h: 568 });
+        await inSystem(page); await wait(page, 600);
+        const b = await bodies(page);
+        const mars = b.planets.find((p) => p.n === 'Mars'), gapPx = Math.hypot(mars.x - b.earth.x, mars.y - b.earth.y);
+        await page.mouse.click(mars.x, mars.y); await wait(page, 600);
+        const after = await bodies(page);
+        check('system: a tap on Mars beside the Earth (opposition, 320 px) draws its line, it does not leave', gapPx < 24 && after.view === 'system' && after.sight?.n === 'Mars', `${gapPx.toFixed(1)} px apart, ${after.view} ${after.sight?.n}`);
+        check('system: opposition tap: no console errors', errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
     {   // YEAR: Mars's retrograde in front of your eyes
         const { ctx, page, errors } = await open(`intro=0&cap=1&frame=system&t=${T0}`);
         await inSystem(page);

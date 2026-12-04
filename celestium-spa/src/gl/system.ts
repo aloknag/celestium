@@ -104,13 +104,13 @@ export class SystemLayer {
     frame(i: SystemInput): SystemFrame {
         const { w, h, a, m } = i;
         if (this.ready < ORBIT_BODIES.length) this.sample(i.date);
-        const fit = systemFit(w, h);
+        const fit = systemFit(w, h, i.pitchDeg);
         const fb = systemFraming(w, h, fit);
         const R = a.ringRadius, ppu = fb.ppu;
         // the camera, from the Earth view's to the System one
         const eyeA = normalize(a.eye);
         const yawDeg = i.yawDeg ?? Math.atan2(-a.up[1], -a.up[0]) / RAD;
-        const pitchDeg = i.pitchDeg ?? fit.pitchDeg;
+        const pitchDeg = fit.pitchDeg;
         const pose = systemPose(pitchDeg, yawDeg);
         const eyeDir = normalize(lerp3(eyeA, pose.eyeDir, m));
         const upRaw = lerp3(a.up, pose.up, m);

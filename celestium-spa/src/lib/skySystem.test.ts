@@ -140,6 +140,21 @@ describe('the fit on the screen', () => {
         expect(sun.x).toBeCloseTo(fit.cx, 3);
         expect(sun.y).toBeCloseTo(fit.cy, 3);
     });
+    it.each(SIZES)('%ix%i: stays inside the stage however far the view is tipped, top-down included', (w, h) => {
+        const stage = systemStage(w, h);
+        for (const pitch of [20, 45, 70, 90]) {
+            const fit = systemFit(w, h, pitch), f = systemFraming(w, h, fit);
+            expect(fit.pitchDeg).toBe(pitch);
+            const view = buildView(f, systemPose(pitch, 200), w, h, false);
+            for (let i = 0; i < 360; i += 3) {
+                const p = project(view.vp, [f.ringRadius * Math.cos(i * RAD), f.ringRadius * Math.sin(i * RAD), 0], w, h);
+                expect(p.x).toBeGreaterThanOrEqual(stage.x0 + 13);
+                expect(p.x).toBeLessThanOrEqual(stage.x1 - 13);
+                expect(p.y).toBeGreaterThanOrEqual(stage.y0 + 13);
+                expect(p.y).toBeLessThanOrEqual(stage.y1 - 13);
+            }
+        }
+    });
     it('looks down more steeply on a tall screen than a wide one', () => {
         expect(systemFit(390, 844).pitchDeg).toBeGreaterThan(systemFit(1280, 800).pitchDeg);
     });
