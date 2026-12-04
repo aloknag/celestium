@@ -8,10 +8,11 @@
 //   edge, drawn label boxes over text or within 12 px of the edge, the Earth over text or within 12 px of the
 //   edge, and the Sun's glow over text (reported with the dimming the renderer applied).
 // It also checks the model the framing is built on (src/lib/skyOverlayModel.ts) against the DOM: every text
-// rectangle must sit inside a modelled one, so a CSS change in the overlay shows up here.
+// rectangle must sit inside a modelled one, so a CSS change in the overlay shows up here. My Sky has no Earth or Moon ring;
+// its compass names and line of words are checked with the rest, and a planet under the horizon needs no marker.
 //
 // From celestium-spa/, with the dev server or a preview running:
-//   node scripts/capture/overlap.mjs [--base http://localhost:5199] [--only 1280x800] [--frames float,stand,dial] [--quick] [--approach-only]
+//   node scripts/capture/overlap.mjs [--base http://localhost:5199] [--only 1280x800] [--frames float,stand,dial,mysky] [--quick] [--approach-only]
 // Output: docs/capture/t4b/overlap.json (gitignored) and a summary on stdout. Exit code 1 if anything overlaps.
 import { chromium } from 'playwright-core';
 import path from 'node:path';
@@ -21,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : d; };
 const BASE = arg('--base', 'http://localhost:5199');
 const ONLY = arg('--only', null);
-const FRAMES = arg('--frames', 'float,stand,dial').split(',');
+const FRAMES = arg('--frames', 'float,stand,dial,mysky').split(',');
 const QUICK = process.argv.includes('--quick');
 const APPROACH_ONLY = process.argv.includes('--approach-only');       // only the planet names in motion at the end, not the 14 frames of each viewport
 const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'docs', 'capture', 't4b');
@@ -32,7 +33,10 @@ const VIEWPORTS = [[320, 568], [390, 844], [768, 1024], [1280, 800], [1366, 768]
 const SEASONS = [['mar20', '2027-03-20T12:00:00Z'], ['jun21', '2027-06-21T12:00:00Z'], ['sep22', '2027-09-22T12:00:00Z'], ['dec21', '2027-12-21T12:00:00Z']];
 const DAY = '2027-01-06';                                  // Stand and Dial: the user's day, Paris, every 4 h plus local noon
 const HOURS = QUICK ? [0, 12] : [0, 4, 8, 11, 12, 16, 20];
-const times = (frame) => frame === 'float' ? SEASONS : frame === 'dial' ? [['d11', `${DAY}T11:00:00Z`], ['d18', `${DAY}T18:00:00Z`]]
+// My Sky: night, twilight, day, a summer night, a southern pin, and one view turned up and to the right: [tag, time, query, keys]
+const SKY = [['night', `${DAY}T19:00:00Z`], ['twilight', `${DAY}T16:30:00Z`], ['day', `${DAY}T11:00:00Z`], ['summer', '2027-08-05T21:30:00Z'],
+    ['sydney', '2027-01-15T11:00:00Z', '&lat=-33.87&lon=151.21'], ['turned', `${DAY}T11:00:00Z`, '', [...Array(5).fill('Shift+ArrowRight'), ...Array(3).fill('Shift+ArrowUp')]]];
+const times = (frame) => frame === 'mysky' ? SKY : frame === 'float' ? SEASONS : frame === 'dial' ? [['d11', `${DAY}T11:00:00Z`], ['d18', `${DAY}T18:00:00Z`]]
     : HOURS.map((h) => [`h${String(h).padStart(2, '0')}`, `${DAY}T${String(h).padStart(2, '0')}:00:00Z`]);
 
 const PAD = 2;
@@ -50,7 +54,7 @@ const circle = (vp, r, w, h, n = 720) => Array.from({ length: n }, (_, i) => pro
 // Text rectangles as the eye sees them: line boxes of every text node inside the overlay blocks, and buttons.
 const DOM_RECTS = () => {
     const out = [];
-    for (const el of document.querySelectorAll('[data-sky="wordmark"], [data-sky="readout"], [data-sky="menu"], [data-sky="sentence"], [data-sky="controls"], [data-sky="frames"]')) {
+    for (const el of document.querySelectorAll('[data-sky="wordmark"], [data-sky="readout"], [data-sky="menu"], [data-sky="sentence"], [data-sky="controls"], [data-sky="frames"], [data-sky="mysky-note"]')) {
         const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
         for (let n = walker.nextNode(); n; n = walker.nextNode()) {
             if (!n.textContent.trim()) continue;
@@ -74,21 +78,24 @@ const numbers = [];
 for (const [w, h] of VIEWPORTS) {
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
     for (const frame of FRAMES) {
-        for (const [tag, iso] of times(frame)) {
+        for (const [tag, iso, query = '', keys = []] of times(frame)) {
             const page = await ctx.newPage();
             const errors = [];
             page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
             page.on('pageerror', (e) => errors.push(e.message));
-            await page.goto(`${BASE}/?gl=1&cap=1&frame=${frame}&t=${iso}`, { waitUntil: 'load' });
+            await page.goto(`${BASE}/?gl=1&cap=1&frame=${frame}&t=${iso}${query}`, { waitUntil: 'load' });
             await page.waitForSelector('canvas[data-gl-ready="1"]', { timeout: 40000 });
             await page.waitForTimeout(2300);                            // dip + fade + a few published frames
+            for (const k of keys) await page.keyboard.press(k);
+            if (keys.length) await page.waitForTimeout(1200);
             const raw = await page.locator('canvas[data-sky="gl"]').getAttribute('data-gl-bodies');
             const rects = await page.evaluate(DOM_RECTS);
             await page.close();
             console.error(`  ${w}x${h} ${frame} ${tag} ${new Date().toISOString().slice(11, 19)}`);
             if (!raw) { problems.push({ w, h, frame, tag, what: 'no published geometry' }); continue; }
             const b = JSON.parse(raw);
-            const ring = circle(b.vp, b.ring.R, w, h, 360), moonRing = circle(b.vp, b.ring.moonR, w, h, 180);
+            const sky = b.view === 'mysky';
+            const ring = circle(b.vp, b.ring.R, w, h, 360), moonRing = sky ? [] : circle(b.vp, b.ring.moonR, w, h, 180);
             const drawn = (digits, i) => Number(digits[i]) >= 2;                  // alpha of 0.2 or more
             const nearEdge = (x, y, m) => x < m || y < m || x > w - m || y > h - m;
             const found = {
@@ -100,11 +107,11 @@ for (const [w, h] of VIEWPORTS) {
                 planetsAtEdge: (b.planets ?? []).filter((p) => p.g >= 0.3 && nearEdge(p.x, p.y, 3)).length,
                 planetNames: (b.planets ?? []).length === 5 && ['MERCURY', 'VENUS', 'MARS', 'JUPITER', 'SATURN'].every((n) => b.labels.some((l) => l.n === n)) ? 5 : 0,   // their names are in the label list the two checks below read
                 labelsOverLabels: touching(b.labels.filter((l) => l.v)).length,                                           // any two names drawn on each other, the Moon's and the Sun's sector's included
-                markersMissing: (b.planets ?? []).filter((p) => (p.x < 0 || p.x > w || p.y < 0 || p.y > h) && !b.labels.some((l) => l.n === p.n.toUpperCase() && l.v)).length,   // a planet beyond the screen with no marker at its edge
+                markersMissing: (b.planets ?? []).filter((p) => !(sky && p.alt <= 0) && (p.x < 0 || p.x > w || p.y < 0 || p.y > h) && !b.labels.some((l) => l.n === p.n.toUpperCase() && l.v)).length,   // a planet beyond the screen with no marker at its edge
                 labelsOverText: b.labels.filter((l) => l.v && boxHit(l, rects)).length,
                 labelsAtEdge: b.labels.filter((l) => l.v && nearEdge(l.x - l.w / 2, l.y - l.h / 2, 12 - 0.5) || l.v && nearEdge(l.x + l.w / 2, l.y + l.h / 2, 12 - 0.5)).length,
-                earthOverText: discHit(b.earth.x, b.earth.y, b.earth.r, rects) || b.earth.x - b.earth.r < 12 || b.earth.y - b.earth.r < 12 || b.earth.x + b.earth.r > w - 12 || b.earth.y + b.earth.r > h - 12 ? 1 : 0,
-                sunGlowOverText: discHit(b.sun.x, b.sun.y, b.sun.glow, rects) ? 1 : 0,
+                earthOverText: !sky && (discHit(b.earth.x, b.earth.y, b.earth.r, rects) || b.earth.x - b.earth.r < 12 || b.earth.y - b.earth.r < 12 || b.earth.x + b.earth.r > w - 12 || b.earth.y + b.earth.r > h - 12) ? 1 : 0,
+                sunGlowOverText: !(sky && b.sun.alt <= 0) && discHit(b.sun.x, b.sun.y, b.sun.glow, rects) ? 1 : 0,
                 sunDim: b.sun.dim,
                 labelsHidden: b.labels.filter((l) => !l.v).map((l) => l.n),
                 errors,
@@ -117,9 +124,9 @@ for (const [w, h] of VIEWPORTS) {
             const ringSpan = Math.max(...xs) - Math.min(...xs);
             const row = { w, h, frame, tag, iso, ...found, heading: b.heading, pitch: b.pitch, swing: b.swing,
                 ringSpanPx: Math.round(ringSpan), ringSpanPct: +((100 * ringSpan) / w).toFixed(1),
-                earthDiamPx: Math.round(2 * b.earth.r), earthDiamPctW: +((100 * 2 * b.earth.r) / w).toFixed(1), earthDiamPctH: +((100 * 2 * b.earth.r) / h).toFixed(1),
-                moonRingSemiPx: Math.round((Math.max(...mx) - Math.min(...mx)) / 2), moonRingSemiPctHalfW: +((100 * (Math.max(...mx) - Math.min(...mx))) / w).toFixed(1),
-                ringTop: Math.round(Math.min(...ys)), ringBottom: Math.round(Math.max(...ys)), ringFadedByMask: found.ringFadedByMask, earthR: b.earth.r,
+                ...(sky ? {} : { earthDiamPx: Math.round(2 * b.earth.r), earthDiamPctW: +((100 * 2 * b.earth.r) / w).toFixed(1), earthDiamPctH: +((100 * 2 * b.earth.r) / h).toFixed(1),
+                    moonRingSemiPx: Math.round((Math.max(...mx) - Math.min(...mx)) / 2), moonRingSemiPctHalfW: +((100 * (Math.max(...mx) - Math.min(...mx))) / w).toFixed(1), earthR: b.earth.r }),
+                ringTop: Math.round(Math.min(...ys)), ringBottom: Math.round(Math.max(...ys)), ringFadedByMask: found.ringFadedByMask,
                 textRects: rects.length };
             results.push(row);
             const bad = found.ringInText + found.moonRingInText + found.ringAtEdge + found.planetsOverText + found.planetsAtEdge + (found.planetNames === 5 ? 0 : 1) + found.labelsOverLabels + found.markersMissing + found.labelsOverText + found.labelsAtEdge + found.earthOverText + found.errors.length + found.modelDrift.length;
