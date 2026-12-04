@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ORBIT_BODIES, PERIOD_DAYS, compressAu, helio, orbitPoints, sightLine, squeeze, systemFit, systemFraming, systemPose, systemStage } from './skySystem';
+import { ORBIT_BODIES, PERIOD_DAYS, compressAu, helio, orbitPoints, sightLine, squeeze, systemFit, systemFraming, systemNote, systemPose, systemStage } from './skySystem';
 import { buildView } from './skyCamera';
 import { project } from './mat4';
 import { sunDirection } from './skyGl';
@@ -100,6 +100,14 @@ describe('the sight line', () => {
             expect(rate(OPPOSITION - 150 * DAY, f)).toBeGreaterThan(0);
             expect(rate(OPPOSITION + 150 * DAY, f)).toBeGreaterThan(0);
         }
+    });
+});
+
+describe('the words', () => {
+    it('say where the Earth is on its orbit, that nothing is to scale, and at NOW how to see it move', () => {
+        expect(systemNote(105.6, 0.98329, true, false)).toBe('Earth 106° round the Sun · 0.983 AU\nNot to scale · try YEAR');
+        expect(systemNote(359.7, 1.0167, true, true)).toBe('Earth 0° round the Sun · 1.017 AU\nNot to scale · drag the Earth');
+        expect(systemNote(12, 1, false, false)).toBe('Earth 12° round the Sun · 1.000 AU\nDistances and sizes not to scale');
     });
 });
 

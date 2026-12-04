@@ -1,7 +1,7 @@
 // The auto tour: when nobody has touched the GPU landing for a while it moves the view Float, Stand, Dial and
 // keeps looping, so a screen left on a desk shows the Earth from all three sides. Any input stops it at once and
 // leaves the camera where it is; it never runs under reduced motion, in a hidden tab, with the Menu open, or while
-// time is scrubbed, held or paused. My Sky is never part of it: it neither goes there nor leaves it. Pure: the renderer
+// time is scrubbed, held or paused. My Sky and System are never part of it: it neither goes there nor leaves them. Pure: the renderer
 // feeds it the facts each frame and does what it says.
 import type { FrameMode } from './glParams';
 
@@ -35,7 +35,7 @@ export const nextFrame = (f: FrameMode): FrameMode => TOUR_ORDER[(TOUR_ORDER.ind
 
 // go is the view to move to this frame, or null.
 export function stepTour(s: TourState, i: TourInput, dtMs: number, timing: TourTiming = DEFAULT_TIMING): { state: TourState; go: FrameMode | null } {
-    if (!i.enabled || i.reduced || i.hidden || i.menuOpen || i.timeAway || !i.ready || i.touched || i.frame === 'mysky') return { state: initialTour, go: null };
+    if (!i.enabled || i.reduced || i.hidden || i.menuOpen || i.timeAway || !i.ready || i.touched || i.frame === 'mysky' || i.frame === 'system') return { state: initialTour, go: null };
     const dt = Math.min(dtMs, MAX_FRAME_MS);
     if (!s.running) {
         const idleMs = s.idleMs + dt;

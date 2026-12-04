@@ -11,8 +11,8 @@ export interface GlSettings {
 }
 
 // What the Menu shows: the two settings, plus whether time is paused (not remembered: a page that opens paused would be a clock that is wrong),
-// whether My Sky is on, and where its pin is (the location asked for is kept in memory only).
-export interface GlUiState extends GlSettings { paused: boolean; mySky: boolean; place: Place; locating: 'idle' | 'asking' | 'denied' }
+// which view away from the Earth views is on (My Sky or System), and where the pin is (the location asked for is kept in memory only).
+export interface GlUiState extends GlSettings { paused: boolean; away: 'mysky' | 'system' | null; place: Place; locating: 'idle' | 'asking' | 'denied' }
 
 export const SETTINGS_KEY = 'celestium.gl.settings.v1';
 

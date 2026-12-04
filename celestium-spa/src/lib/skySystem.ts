@@ -15,7 +15,8 @@ import type { Mat3, Vec3 } from './vec';
 
 const RAD = Math.PI / 180;
 const DAY_MS = 86400e3;
-const NAME_MARGIN = 18;               // px kept round the ring for the constellation names
+const NAME_ABOVE = 28;                // px kept above and below the ring for the constellation names (the Sun's steps further out)
+const NAME_BESIDE = { narrow: 36, wide: 84 };   // and beside it: three letters on a narrow screen, whole names from 560 px
 
 export type OrbitBody = 'Mercury' | 'Venus' | 'Earth' | 'Mars' | 'Jupiter' | 'Saturn';
 export const ORBIT_BODIES: readonly OrbitBody[] = ['Mercury', 'Venus', 'Earth', 'Mars', 'Jupiter', 'Saturn'];
@@ -71,7 +72,7 @@ export interface SystemFit { cx: number; cy: number; rPx: number; pitchDeg: numb
 // tall screen), allowing for the near side of the ellipse looming a little larger than the far one.
 export function systemFit(w: number, h: number): SystemFit {
     const s = systemStage(w, h);
-    const halfW = (s.x1 - s.x0) / 2 - NAME_MARGIN, halfH = (s.y1 - s.y0) / 2 - NAME_MARGIN;
+    const halfW = (s.x1 - s.x0) / 2 - (w < 560 ? NAME_BESIDE.narrow : NAME_BESIDE.wide), halfH = (s.y1 - s.y0) / 2 - NAME_ABOVE;
     const pitchDeg = Math.min(68, Math.max(w >= h ? 50 : 35, Math.asin(Math.min(1, halfH / halfW)) / RAD));
     const sin = Math.sin(pitchDeg * RAD);
     const loom = (r: number) => (Math.cos(pitchDeg * RAD) * r * Math.tan((FOV_Y_DEG / 2) * RAD)) / (h / 2);
@@ -95,3 +96,7 @@ export function systemFraming(w: number, h: number, fit: SystemFit): Framing {
 }
 
 export const systemPose = (pitchDeg: number, yawDeg: number): CameraPose => orbit(pitchDeg * RAD, yawDeg * RAD);
+
+// System's line of words: where the Earth is on its orbit, that the view is not to scale, and at NOW what moves it.
+export const systemNote = (lonDeg: number, au: number, atNow: boolean, narrow: boolean): string =>
+    `Earth ${Math.round(lonDeg) % 360}° round the Sun · ${au.toFixed(3)} AU\n${atNow ? (narrow ? 'Not to scale · drag the Earth' : 'Not to scale · try YEAR') : 'Distances and sizes not to scale'}`;

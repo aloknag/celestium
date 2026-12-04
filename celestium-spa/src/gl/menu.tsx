@@ -227,7 +227,7 @@ function Credits(): ReactElement {
     );
 }
 
-const NONE: GlUiState = { mirror: false, tour: true, paused: false, mySky: false, place: 'default', locating: 'idle' };      // while there is no handle (the page fell back to Canvas 2D)
+const NONE: GlUiState = { mirror: false, tour: true, paused: false, away: null, place: 'default', locating: 'idle' };      // while there is no handle (the page fell back to Canvas 2D)
 
 export function GlMenuSection({ controlRef }: { controlRef: RefObject<GlHandle | null> }): ReactElement {
     // the handle is read inside the store callbacks, never during render
@@ -243,12 +243,12 @@ export function GlMenuSection({ controlRef }: { controlRef: RefObject<GlHandle |
                 options={[{ value: 'physical', text: 'Physical' }, { value: 'mirror', text: 'Mirrored' }]}
                 onChange={v => set('mirror', v === 'mirror')}
             />
-            {ui.mySky && <Note>Not used in My Sky: the sky is shown as it is.</Note>}
+            {ui.away && <Note>{`Not used in ${ui.away === 'mysky' ? 'My Sky' : 'System'}: the sky is shown as it is.`}</Note>}
             <Switch label="Auto tour" checked={ui.tour} onChange={on => set('tour', on)} />
             <Switch label="Pause" hint="Space" checked={ui.paused} onChange={() => controlRef.current?.togglePause()} />
             <Location place={ui.place} locating={ui.locating} onAsk={() => controlRef.current?.locate()} />
             <Wanderers controlRef={controlRef} />
-            <Keys mySky={ui.mySky} />
+            <Keys mySky={ui.away === 'mysky'} />
             <Credits />
         </>
     );

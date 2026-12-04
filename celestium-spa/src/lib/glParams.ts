@@ -1,13 +1,13 @@
 // URL switches for the GPU landing. Everything is opt-in: without gl=1 nothing here is read.
 
 export type Tier = 'lite' | 'standard' | 'cinematic';
-export type FrameMode = 'float' | 'stand' | 'dial' | 'mysky';
+export type FrameMode = 'float' | 'stand' | 'dial' | 'mysky' | 'system';
 export type Handedness = 'physical' | 'mirror';
 
 export interface GlParams {
     enabled: boolean;                       // ?gl=1
     tier: Tier | null;                      // ?q=lite|standard|cinematic
-    frame: FrameMode;                       // ?frame=float|stand|dial|mysky
+    frame: FrameMode;                       // ?frame=float|stand|dial|mysky|system
     pitchDeg: number | null;                // ?pitch=18..90 (Cosmos..Dial)
     lat: number;                            // ?lat= the "you" pin (D4: no geolocation prompt)
     lon: number;                            // ?lon=
@@ -22,7 +22,7 @@ export interface GlParams {
     hand: Handedness | null;                // ?hand=mirror|physical: starts the Menu's Earth setting; null = not in the URL, so the stored value decides
     tour: boolean | null;                   // ?tour=0|1: forces the auto tour off or on; null = the Menu setting decides
     tourMs: [number, number] | null;        // ?tourMs=idle,dwell: shorter tour times (milliseconds, at least 200) for tests and captures
-    frameSet: boolean;                      // the URL chose a frame (?frame=float|stand|dial|mysky): that pins the view and turns the tour off
+    frameSet: boolean;                      // the URL chose a frame (?frame=float|stand|dial|mysky|system): that pins the view and turns the tour off
 }
 
 // D4: Paris until M1 brings an approximate location.
@@ -63,7 +63,7 @@ export function parseGlParams(search: string): GlParams {
     return {
         enabled: true,
         tier: tier !== null && TIERS.includes(tier) ? (tier as Tier) : null,
-        frame: frame === 'stand' || frame === 'dial' || frame === 'mysky' ? frame : 'float',
+        frame: frame === 'stand' || frame === 'dial' || frame === 'mysky' || frame === 'system' ? frame : 'float',
         pitchDeg: pitch === null ? null : Math.min(90, Math.max(18, pitch)),
         lat: inRange(num(q.get('lat')), -90, 90, DEFAULT_LAT),
         lon: inRange(num(q.get('lon')), -180, 180, DEFAULT_LON),
@@ -78,6 +78,6 @@ export function parseGlParams(search: string): GlParams {
         hand: q.get('hand') === 'mirror' || q.get('hand') === 'physical' ? (q.get('hand') as Handedness) : null,
         tour: q.get('tour') === '0' ? false : q.get('tour') === '1' ? true : null,
         tourMs: tourMs.length === 2 && tourMs.every(v => v >= 200) ? [tourMs[0], tourMs[1]] : null,
-        frameSet: frame === 'float' || frame === 'stand' || frame === 'dial' || frame === 'mysky',
+        frameSet: frame === 'float' || frame === 'stand' || frame === 'dial' || frame === 'mysky' || frame === 'system',
     };
 }

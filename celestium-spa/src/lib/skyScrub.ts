@@ -25,12 +25,13 @@ export const isScrubbed = (s: ScrubState): boolean => Math.abs(s.offsetMs) >= 10
 export const grab = (s: ScrubState): ScrubState => ({ ...s, dragging: true, velMsPerS: 0 });
 export const release = (s: ScrubState): ScrubState => ({ ...s, dragging: false });
 
-// Move the offset by dMs of model time in a frame of dtMs real time.
-export function dragBy(s: ScrubState, dMs: number, dtMs: number): ScrubState {
+// Move the offset by dMs of model time in a frame of dtMs real time, within maxMs (wider in System), though never cutting an
+// offset that is already further out.
+export function dragBy(s: ScrubState, dMs: number, dtMs: number, maxMs: number = SCRUB.maxMs): ScrubState {
     const inst = dtMs > 0 ? (dMs * 1000) / dtMs : 0;
     const k = 1 - Math.exp(-Math.max(dtMs, 0) / VELOCITY_TAU_MS);
     return {
-        offsetMs: clamp(s.offsetMs + dMs, SCRUB.maxMs),
+        offsetMs: clamp(s.offsetMs + dMs, Math.max(maxMs, Math.abs(s.offsetMs))),
         velMsPerS: s.velMsPerS + (inst - s.velMsPerS) * k,
         dragging: true,
     };

@@ -59,6 +59,8 @@ export interface SceneState {
     sunHalf: number;                                          // the Sun glyph's half size, scene units
     // My Sky: the viewer stands at the origin and looks out. null in the Earth views.
     horizon: { zenith: Vec3; day: number; dusk: number; tick: number; moonHalf: number } | null;
+    // System: the Earth drawn away from the middle and small, the orbits and sight lines. null in the Earth views.
+    system: { earthAt: Vec3; earthK: number; m: number; orbits: Float32Array<ArrayBuffer>; ready: number; lines: Float32Array<ArrayBuffer>; lineCount: number } | null;
     dim: number; zoom: Vec3;                                  // the move between the two: how bright, and the point pushed towards (uv x, y) and how far
 }
 
@@ -94,6 +96,7 @@ export class Scene {
     private readonly planetShape = new Float32Array(20);
     private planetShown: PlanetDraw[] | null = null;          // whose values the planets' uniforms hold
     private atmosphere: Prog | null = null;                    // made the first time My Sky is drawn
+    private hairs: { orbit: WebGLVertexArrayObject; extra: WebGLVertexArrayObject; orbitBuf: WebGLBuffer; extraBuf: WebGLBuffer; uploaded: number } | null = null;   // System's, made when first drawn
     private target: Target | null = null;
     private bloomA: Target | null = null;
     private bloomB: Target | null = null;
@@ -347,15 +350,19 @@ export class Scene {
         // farther one's finished pixels. Drawn the other way round the Moon would overwrite the Earth's soft limb with
         // hard steps where it passes behind it.
         const moonDist = Math.hypot(s.eye[0] - s.moonPos[0], s.eye[1] - s.moonPos[1], s.eye[2] - s.moonPos[2]);
+        const at: Vec3 = s.system?.earthAt ?? [0, 0, 0], k = s.system?.earthK ?? 1;
+        const earthDist = s.system ? Math.hypot(s.eye[0] - at[0], s.eye[1] - at[1], s.eye[2] - at[2]) : s.dist;
 
-        const drawEarth = () => {   // Earth (radius 1 at the origin); the quad also covers the atmosphere's outer glow
+        const drawEarth = () => {   // Earth (radius 1 at the origin, or System's); the quad also covers the atmosphere's outer glow
             const p = this.p.earth;
             gl.useProgram(p.p);
-            this.billboard(p, s, [0, 0, 0], quad(1.3, s.dist));
+            this.billboard(p, s, at, quad(1.3 * k, earthDist));
+            gl.uniform3fv(p.loc('uAt'), at);
+            gl.uniform1f(p.loc('uK'), k);
             gl.uniform3fv(p.loc('uEye'), s.eye);
             gl.uniform3fv(p.loc('uSun'), s.sunDir);
             gl.uniformMatrix3fv(p.loc('uEarthRot'), false, s.earthRot);
-            gl.uniform1f(p.loc('uPix'), pixAt(s.dist));
+            gl.uniform1f(p.loc('uPix'), pixAt(earthDist) / k);
             gl.uniform3fv(p.loc('uYou'), s.youEF);
             gl.uniform1f(p.loc('uCloudSpin'), s.cloudSpin);
             gl.uniform1f(p.loc('uTime'), s.twinkle ? s.timeSec : 0);
@@ -386,7 +393,7 @@ export class Scene {
         };
 
         if (s.horizon) drawMoon();
-        else if (moonDist > s.dist) { drawMoon(); drawEarth(); } else { drawEarth(); drawMoon(); }
+        else if (moonDist > earthDist) { drawMoon(); drawEarth(); } else { drawEarth(); drawMoon(); }
 
         // hairlines and the Sun: additive, depth tested, no depth write
         gl.depthMask(false);
@@ -406,7 +413,8 @@ export class Scene {
             gl.uniform1f(p.loc('uGain'), 1);
             gl.uniform1f(p.loc('uSkyTick'), s.horizon?.tick ?? 0);
             gl.bindVertexArray(this.ringVao);
-            gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, s.horizon ? this.ringCount - 180 : this.ringCount);   // no Moon ring round the viewer
+            gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, s.horizon || s.system ? this.ringCount - 180 : this.ringCount);   // no Moon ring there
+            if (s.system) this.drawSystemLines(s, s.system, p);
             gl.bindVertexArray(this.empty);
         }
         {
@@ -495,6 +503,40 @@ export class Scene {
         this.gpu.end();
     }
 
+    // System's orbits and sight lines, through the same hairline program: whole (no ignition reveal), never faded by text.
+    private drawSystemLines(s: SceneState, sys: NonNullable<SceneState['system']>, p: Prog): void {
+        const gl = this.gl;
+        const h = (this.hairs ??= this.makeHairs(sys));
+        if (h.uploaded !== sys.ready) {
+            gl.bindBuffer(gl.ARRAY_BUFFER, h.orbitBuf);
+            gl.bufferSubData(gl.ARRAY_BUFFER, 0, sys.orbits);
+            h.uploaded = sys.ready;
+        }
+        gl.bindBuffer(gl.ARRAY_BUFFER, h.extraBuf);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, sys.lines, 0, sys.lineCount * RING_FLOATS);
+        gl.uniform1f(p.loc('uMoonScale'), s.ringRadius);
+        gl.uniform1f(p.loc('uReveal'), 2);
+        gl.vertexAttrib1f(4, 1);
+        gl.uniform1f(p.loc('uGain'), sys.m);
+        gl.bindVertexArray(h.orbit);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, sys.ready * (sys.orbits.length / RING_FLOATS / 6));     // six orbits, so many segments each
+        gl.uniform1f(p.loc('uGain'), 1);
+        gl.bindVertexArray(h.extra);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, sys.lineCount);
+    }
+
+    private makeHairs(sys: NonNullable<SceneState['system']>) {
+        const gl = this.gl, S = RING_FLOATS * 4;
+        const orbitBuf = makeBuffer(gl, sys.orbits, gl.DYNAMIC_DRAW), extraBuf = makeBuffer(gl, sys.lines, gl.DYNAMIC_DRAW);
+        const vao = (buffer: WebGLBuffer) => makeVao(gl, [
+            { buffer, loc: 0, size: 3, stride: S, offset: 0, divisor: 1 },
+            { buffer, loc: 1, size: 3, stride: S, offset: 12, divisor: 1 },
+            { buffer, loc: 2, size: 4, stride: S, offset: 24, divisor: 1 },
+            { buffer, loc: 3, size: 2, stride: S, offset: 40, divisor: 1 },
+        ]);
+        return { orbit: vao(orbitBuf), extra: vao(extraBuf), orbitBuf, extraBuf, uploaded: -1 };
+    }
+
     private drawAtmosphere(s: SceneState, h: NonNullable<SceneState['horizon']>): void {
         const gl = this.gl;
         const p = (this.atmosphere ??= createProgram(gl, 'atmosphere', FULLSCREEN_VS, ATMOSPHERE_FS));
@@ -514,6 +556,7 @@ export class Scene {
     dispose(): void {
         const gl = this.gl;
         if (this.atmosphere) gl.deleteProgram(this.atmosphere.p);
+        if (this.hairs) { gl.deleteVertexArray(this.hairs.orbit); gl.deleteVertexArray(this.hairs.extra); gl.deleteBuffer(this.hairs.orbitBuf); gl.deleteBuffer(this.hairs.extraBuf); }
         for (const k of Object.keys(this.p) as Slot[]) gl.deleteProgram(this.p[k].p);
         for (const k of Object.keys(this.tex) as MapName[]) gl.deleteTexture(this.tex[k]);
         if (this.target) freeTarget(gl, this.target);

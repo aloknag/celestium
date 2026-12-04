@@ -18,12 +18,14 @@ import { INTRO_MS, introClock, introParts, labelProgress, markIgnited, readIgnit
 import type { IntroParts } from '../lib/skyIntro';
 import { readSettings, rememberSetting, resolveSettings } from '../lib/glSettings';
 import type { GlSettings, GlUiState } from '../lib/glSettings';
-import { pickTarget } from '../lib/skyPick';
+import { pickTarget, pixelRay } from '../lib/skyPick';
 import { dragBy, grab, initialScrub, isScrubbed, pxToMs, release, SCRUB, stepScrub } from '../lib/skyScrub';
 import type { ScrubState } from '../lib/skyScrub';
 import { moonGlyph } from '../lib/skyMoonGlyph';
 import { HIGHLIGHT_MS, highlightLevel } from '../lib/skyPlanetLook';
 import { altAz } from '../lib/skyHorizon';
+import { ORBIT_BODIES, systemNote } from '../lib/skySystem';
+import { RING_FLOATS } from '../lib/skyRing';
 import { defaultLook, dragLook, easeLook, keyLook, onGround, riseInMs, riseText, scrubSign, skyFov, skyNote } from '../lib/skyMySky';
 import type { Look, LookKey, Place } from '../lib/skyMySky';
 import { planetMemo, wanderersAt } from '../lib/skyPlanets';
@@ -50,6 +52,8 @@ import { attachKeys } from './keys';
 import type { Keys } from './keys';
 import { Labels } from './labels';
 import { MySkyLayer, SKY_RADIUS, SKY_TICK } from './mysky';
+import { SystemLayer } from './system';
+import type { Spot, SystemFrame } from './system';
 import type { MySkyFrame } from './mysky';
 import { PerfMonitor } from './perf';
 import { PlanetLayer } from './planets';
@@ -98,6 +102,12 @@ const SKY_ARIA = 'The sky from your pin. Drag the sky, or Shift with the arrows,
 const EARTH_ARIA = 'Live model of the sky: the Earth at the centre, the Sun and Moon on the ecliptic ring, the constellations around it. Left and Right arrows turn time, N returns to now, Space pauses, M opens the menu.';
 const ease = (t: number) => { const x = Math.min(1, Math.max(0, t)); return x * x * (3 - 2 * x); };
 const SECTORS = constellationSectors();
+const SYSTEM_MOVE_MS = 1500;                     // the move to the Sun's side and back
+const SYSTEM_KEY_X = 144;                        // an arrow in System: a day a tap, up to ten weeks a second
+const SYSTEM_SCRUB_MS = 730 * 86400e3;           // and a drag along the orbit reaches two years either way
+const YEAR_MS = 365.256 * 86400e3;
+const SYSTEM_ARIA = 'The sky seen from the Sun: the planets on their orbits, not to scale, inside the zodiac. Drag the Earth along its orbit to turn time, drag elsewhere to tilt and turn, tap the Earth to come back. Left and Right arrows turn time, N returns to now, Space pauses, M opens the menu.';
+const smoother = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * t * (t * (t * 6 - 15) + 10); };
 const rounded = (per: number) => (x: number) => Math.round(x * per) / per;     // the published geometry's precision
 const r1 = rounded(10), r2 = rounded(100), r5 = rounded(1e5);
 const norm360 = (x: number) => ((x % 360) + 360) % 360;
@@ -153,6 +163,12 @@ class Renderer implements GlHandle {
     private readonly mine = new MySkyLayer();
     private skyFrame: MySkyFrame | null = null;                       // last frame's, for picking and the published geometry
     private skyRects: Rect[] = [];
+    // System: wanted, how far the move has gone (0..1), its own tilt and turn (null: fitted), the planet whose sight line is drawn,
+    // the view to go back to, and the pointer's angle round the Sun while the Earth is dragged.
+    private system: { on: boolean; m: number; pitch: number | null; yaw: number | null; focus: PlanetName | null; back: FrameMode; angle: number } = { on: false, m: 0, pitch: null, yaw: null, focus: null, back: 'float', angle: 0 };
+    private readonly orrery = new SystemLayer();
+    private systemFrame: SystemFrame | null = null;
+    private rate = 1;                                                 // model time per real time: about 1 at NOW
     private readonly layer = new PlanetLayer();                       // the planets on the screen: the discs, their names, the published geometry
     private sunScreen = { x: -1e4, y: -1e4, glow: 0 };                // the Sun's glow on screen (CSS px): the planets' markers keep off it
     private fitKey = '';
@@ -195,31 +211,47 @@ class Renderer implements GlHandle {
         this.swing = standSwingStart(standTargetDeg(o.params.standSide, pitch));
         this.observer = { lat: o.params.lat, lon: o.params.lon, place: o.params.pinned ? 'pin' : 'default' };
         if (o.params.frame === 'mysky') this.sky = { on: true, mix: 1 };
+        if (o.params.frame === 'system') this.system = { ...this.system, on: true, m: 1, pitch: o.params.pitchDeg };
         this.labels = new Labels(o.host, this.labelDefs);
         const storage = (() => { try { return window.localStorage; } catch { return null; } })();
         this.storage = storage;
         this.settings = resolveSettings(o.params, readSettings(storage));
         this.ui = this.uiNow();
-        const mode = this.sky.on || (o.params.intro === 'auto' && (o.params.capture || o.params.fixedMs !== null)) ? 'never' : o.params.intro;
+        const mode = this.sky.on || this.system.on || (o.params.intro === 'auto' && (o.params.capture || o.params.fixedMs !== null)) ? 'never' : o.params.intro;
         const play = shouldPlayIntro({ reduced: window.matchMedia('(prefers-reduced-motion: reduce)').matches, seenBefore: readIgnited(storage), mode });
         this.intro = { state: play ? 'wait' : 'done', start: 0, skippedAt: null };
         for (const t of TOUCH_EVENTS) window.addEventListener(t, this.onTouch, { passive: true });
         this.keys = attachKeys({ now: () => this.now(), togglePause: () => this.togglePause(), interact: () => this.interact(), look: key => this.keyTurn(key) });
         this.detachInput = attachInput(o.canvas, {
             pick: (x, y) => this.pick(x, y),
-            grab: () => { if (!this.paused) this.scrub = grab(this.scrub); },
-            scrub: (dx, dtMs) => {
+            grab: (x, y) => {
+                if (!this.paused) this.scrub = grab(this.scrub);
+                if (this.system.on) this.system.angle = this.orbitAngle(x, y);
+            },
+            scrub: (dx, dtMs, x, y) => {
+                if (this.system.on) {                            // the Earth dragged along its orbit: once round is a year
+                    const angle = this.orbitAngle(x, y);
+                    this.moveTime(((((angle - this.system.angle) % 360 + 540) % 360 - 180) / 360) * YEAR_MS, dtMs);
+                    this.system.angle = angle;
+                    return;
+                }
                 if (this.sky.on) { this.moveTime(scrubSign(this.observer.lat) * pxToMs(dx, GROUND_PX * Math.min(this.cssW, this.cssH)), dtMs); return; }
                 const sign = this.settings.mirror ? -1 : 1;   // the mirrored view turns the surface the other way on screen
                 this.moveTime(sign * pxToMs(dx, this.camView?.ppu ?? 150), dtMs);
             },
             look: (dx, dy) => {
+                if (this.system.on) {
+                    this.system.yaw = (this.system.yaw ?? 0) - dx * 0.35;
+                    this.system.pitch = clamp((this.system.pitch ?? 50) + dy * TILT_DEG_PER_PX, 20, PITCH_DIAL_DEG);
+                    return;
+                }
                 this.look = this.lookTo = dragLook(this.lookTo, dx, dy, skyFov(this.cssW, this.cssH).focalPx);
                 this.looked = true;
             },
             release: () => { if (!this.paused) this.scrub = release(this.scrub); },
             tilt: (dy) => { this.cam.pitchTarget = clamp(this.cam.pitchTarget + dy * TILT_DEG_PER_PX, PITCH_MIN_DEG, PITCH_DIAL_DEG); },
-            reset: () => { if (this.sky.on) { this.lookTo = defaultLook(this.observer.lat, this.cssW, this.cssH); this.looked = false; } else this.setFrame('float'); },
+            tap: (x, y) => this.tap(x, y),
+            reset: () => { if (this.system.on) this.system.pitch = this.system.yaw = null; else if (this.sky.on) { this.lookTo = defaultLook(this.observer.lat, this.cssW, this.cssH); this.looked = false; } else this.setFrame('float'); },
             interact: () => this.interact(),
         });
         this.perf = new PerfMonitor({ tier: this.tier.tier, renderer: ctx.caps.renderer, dpr: window.devicePixelRatio || 1, canvasDpr: 1 });
@@ -315,7 +347,7 @@ class Renderer implements GlHandle {
         const two = this.o.host.querySelector('canvas[role="img"]:not([data-sky="gl"])');
         if (gpu) {
             c.setAttribute('role', 'img');
-            c.setAttribute('aria-label', this.sky.on ? SKY_ARIA : EARTH_ARIA);
+            c.setAttribute('aria-label', this.system.on ? SYSTEM_ARIA : this.sky.on ? SKY_ARIA : EARTH_ARIA);
             c.removeAttribute('aria-hidden');
             two?.setAttribute('aria-hidden', 'true');
         } else {
@@ -329,12 +361,13 @@ class Renderer implements GlHandle {
     // The time controls, once a frame: the arrow keys, the pause, the snap back. Returns the offset that, added to the
     // model clock, is the instant to show. A drag lets go and eases back; the keys and the pause hold until N.
     step(dtMs: number, modelMs: number): number {
+        if (dtMs > 0 && this.lastModelMs > 0) this.rate = Math.abs(modelMs - this.lastModelMs) / dtMs;
         this.lastModelMs = modelMs;
         const dir = this.keys.dir();
         if (dir !== 0 || this.keyHold.dir !== 0) {
             const r = stepKeyHold(this.keyHold, dir, dtMs);
             this.keyHold = r.hold;
-            if (r.dMs !== 0) this.moveTime(r.dMs, dtMs);
+            if (r.dMs !== 0) this.moveTime(r.dMs * (this.system.on ? SYSTEM_KEY_X : 1), dtMs);
         }
         if (this.paused) return this.paused.ms - modelMs;
         if (!this.scrub.dragging) this.scrub = stepScrub(this.scrub, Math.min(dtMs, 1000));
@@ -344,8 +377,10 @@ class Renderer implements GlHandle {
     // Turn time by dMs: the held instant when paused, else the scrub offset (clamped, and held while dragging).
     private moveTime(dMs: number, dtMs: number): void {
         if (this.paused) this.paused.ms += dMs;
-        else this.scrub = dragBy(this.scrub, dMs, dtMs);
+        else this.scrub = dragBy(this.scrub, dMs, dtMs, this.scrubLimit());
     }
+
+    private scrubLimit(): number { return this.system.on ? SYSTEM_SCRUB_MS : SCRUB.maxMs; }
 
     isScrubbed(): boolean { return isScrubbed(this.scrub); }
 
@@ -353,7 +388,7 @@ class Renderer implements GlHandle {
 
     now(): void {
         if (this.paused) {                                  // leave the pause at the held instant and ease from there
-            const off = Math.max(-SCRUB.maxMs, Math.min(SCRUB.maxMs, this.paused.ms - this.lastModelMs));
+            const off = Math.max(-this.scrubLimit(), Math.min(this.scrubLimit(), this.paused.ms - this.lastModelMs));
             this.scrub = { offsetMs: off, velMsPerS: 0, dragging: false };
             this.paused = null;
         } else {
@@ -370,9 +405,54 @@ class Renderer implements GlHandle {
     }
 
     private pick(x: number, y: number): 'scrub' | 'tilt' | 'look' {
+        if (this.system.on) {
+            const e = this.systemFrame?.earth;
+            return e && Math.hypot(x - e.x, y - e.y) <= Math.max(24, e.r + 10) ? 'scrub' : 'look';
+        }
         const f = this.skyFrame;
         if (this.sky.on) return f && onGround(f.view, x, y, f.horizon.up, this.cssW, this.cssH) ? 'scrub' : 'look';
         return this.camView ? pickTarget(this.camView.view, x, y, this.cssW, this.cssH, this.camView.moonR) : 'tilt';
+    }
+
+    // Where the pointer is on the ecliptic plane, as an angle round the Sun (degrees).
+    private orbitAngle(x: number, y: number): number {
+        const v = this.systemFrame?.view;
+        if (!v) return 0;
+        const d = pixelRay(v, x, y, this.cssW, this.cssH), t = -v.eye[2] / d[2];
+        return (Math.atan2(v.eye[1] + t * d[1], v.eye[0] + t * d[0]) * 180) / Math.PI;
+    }
+
+    // A tap: on the Sun in an Earth view it goes to System; there, on the Earth it comes back, on a planet it draws or drops its
+    // sight line. true when the tap was used.
+    private tap(x: number, y: number): boolean {
+        const near = (p: { x: number; y: number }, r: number) => Math.hypot(x - p.x, y - p.y) <= r;
+        if (this.system.on) {
+            const f = this.systemFrame;
+            if (!f || this.system.m < 1) return false;
+            if (near(f.earth, Math.max(24, f.earth.r + 10))) { this.setFrame(this.system.back); return true; }
+            const p = f.spots.find(q => near(q, 22));
+            if (p) this.system.focus = this.system.focus === p.name ? null : p.name;
+            return p !== undefined;
+        }
+        const sun = this.sky.on ? (this.skyFrame?.sun.v ? this.skyFrame.sun : null) : this.sunScreen;
+        if (!sun || !near(sun, 28)) return false;
+        this.setFrame('system');
+        return true;
+    }
+
+    private setSystem(on: boolean): void {
+        if (on === this.system.on) return;
+        if (on) {
+            this.system.back = this.sky.on ? 'mysky' : this.earthFrame();
+            if (this.system.m === 0) this.system.pitch = this.system.yaw = null;
+        } else this.system.focus = null;
+        this.system.on = on;
+        if (this.revealed) this.nameCanvases(true);
+        this.syncUi();
+    }
+
+    private earthFrame(): FrameMode {
+        return this.cam.pitchTarget >= 80 ? 'dial' : this.cam.blendTarget >= 0.5 ? 'stand' : 'float';
     }
 
     private keyTurn(key: LookKey): boolean {
@@ -415,13 +495,13 @@ class Renderer implements GlHandle {
     }
 
     frame(): FrameMode {
-        if (this.sky.on) return 'mysky';
-        return this.cam.pitchTarget >= 80 ? 'dial' : this.cam.blendTarget >= 0.5 ? 'stand' : 'float';
+        return this.system.on ? 'system' : this.sky.on ? 'mysky' : this.earthFrame();
     }
 
     setFrame(f: FrameMode): void {
+        this.setSystem(f === 'system');
         this.setSky(f === 'mysky');
-        if (f === 'mysky') return;
+        if (f === 'mysky' || f === 'system') return;
         const rest = this.o.params.pitchDeg ?? DEFAULT_PITCH_DEG;
         if (f === 'dial') { this.cam.pitchTarget = PITCH_DIAL_DEG; return; }
         this.cam.blendTarget = f === 'stand' ? 1 : 0;
@@ -431,7 +511,7 @@ class Renderer implements GlHandle {
     readonly getUi = (): GlUiState => this.ui;
 
     private uiNow(): GlUiState {
-        return { ...this.settings, paused: this.paused !== null, mySky: this.sky.on, place: this.observer.place, locating: this.locating };
+        return { ...this.settings, paused: this.paused !== null, away: this.system.on ? 'system' : this.sky.on ? 'mysky' : null, place: this.observer.place, locating: this.locating };
     }
 
     private syncUi(): void {
@@ -467,7 +547,10 @@ class Renderer implements GlHandle {
         return { ...w, below: `below the horizon · ${riseText(riseInMs(where, this.observer.lat))}` };
     }
 
-    highlight(name: PlanetName): void { this.hl = { name, t0: performance.now() }; }
+    highlight(name: PlanetName): void {
+        if (this.system.on) this.system.focus = name;              // System keeps the sight line until another is chosen or it is tapped off
+        else this.hl = { name, t0: performance.now() };
+    }
 
     resize(width: number, height: number, dpr: number): void {
         const w = Math.max(1, width), h = Math.max(1, height);
@@ -591,7 +674,7 @@ class Renderer implements GlHandle {
             grid: this.o.params.grid,
             rects: this.rects,
             ppu: f.ppu,
-            sunHalf: 1, horizon: null, dim: 1, zoom: [0.5, 0.5, 1],
+            sunHalf: 1, horizon: null, system: null, dim: 1, zoom: [0.5, 0.5, 1],
         };
     }
 
@@ -625,7 +708,24 @@ class Renderer implements GlHandle {
             rects: this.skyRects,
             ppu: 0,
             sunHalf: f.sun.half, horizon: { zenith: f.horizon.up, day: f.light.day, dusk: f.light.dusk, tick: SKY_TICK, moonHalf: f.moon.half },
-            dim: 1, zoom: [0.5, 0.5, 1],
+            system: null, dim: 1, zoom: [0.5, 0.5, 1],
+        };
+    }
+
+    // System, or on the way there or back: the Earth view's state with its bodies and camera moved towards the Sun's side.
+    private buildSystem(a: SceneState, frame: GlFrame, m: number): SceneState {
+        const f = this.orrery.frame({
+            w: this.cssW, h: this.cssH, a, m, date: frame.date, pitchDeg: this.system.pitch, yawDeg: this.system.yaw,
+            moonDir: this.astro.moon(frame.date).dir, planets: this.astro.planets(frame.date), globe: this.layer.frames, focus: this.system.focus,
+        });
+        this.system.pitch ??= f.pitchDeg;
+        this.system.yaw ??= f.yawDeg;
+        this.systemFrame = f;
+        return {
+            ...a, ...f.view, cx: f.cx, cy: f.cy, rz: f.rz,
+            sunPos: f.sunPos, sunHalf: f.sunHalf, moonPos: f.moonPos, moonRadius: f.moonRadius, earthshine: a.earthshine * (1 - m),
+            planets: f.draws, rects: this.skyRects, ppu: f.ppu, fx: { ...a.fx, sun: a.fx.sun + (1 - a.fx.sun) * m },
+            system: { earthAt: f.earthAt, earthK: f.earthK, m, orbits: this.orrery.orbits, ready: this.orrery.ready, lines: f.lines, lineCount: f.lineCount },
         };
     }
 
@@ -633,7 +733,7 @@ class Renderer implements GlHandle {
     private zoomAt(s: SceneState): Vec3 {
         const pin = mat3Apply(s.earthRot, s.youEF);
         const seen = pin[0] * s.eye[0] + pin[1] * s.eye[1] + pin[2] * s.eye[2] > 1;
-        const p = project(s.vp, seen ? pin : [0, 0, 0], this.cssW, this.cssH);
+        const p = project(s.vp, s.system ? s.system.earthAt : seen ? pin : [0, 0, 0], this.cssW, this.cssH);
         const e = Math.min(1, this.sky.mix * 2);
         return [p.x / this.cssW, 1 - p.y / this.cssH, 1 + 0.9 * e * e];
     }
@@ -668,15 +768,35 @@ class Renderer implements GlHandle {
         const now = performance.now();
         if (now - this.bodiesAt < (this.o.params.capture ? 100 : 400)) return;   // captures read it fast; a normal session barely at all
         this.bodiesAt = now;
-        const f = s.horizon && this.skyFrame;
+        const f = s.horizon && this.skyFrame, o = s.system && this.systemFrame;
         this.o.canvas.dataset.glBodies = JSON.stringify({
             w: this.cssW, h: this.cssH, t: this.lastMs,       // t: the instant on screen, epoch ms
             vp: Array.from(s.vp, r5),
             rects: s.rects,
             ringVis: this.scene.ringVisibility().ring,
             labels: this.labels.boxes().map(l => ({ n: l.name, x: r1(l.cx), y: r1(l.cy), w: r1(l.w), h: r1(l.h), v: l.visible ? 1 : 0, ...(l.o !== undefined ? { o: r2(l.o) } : {}) })),   // o: the opacity drawn, for the planets' names
-            ...(f ? this.skyBodies(f) : this.earthBodies(s)),
+            ...(f ? this.skyBodies(f) : o ? this.systemBodies(s, o) : this.earthBodies(s)),
         });
+    }
+
+    // System: where everything is, the sight line, and (for captures) the orbits as screen polylines.
+    private systemBodies(s: SceneState, f: SystemFrame) {
+        const at = (p: Spot) => ({ x: r1(p.x), y: r1(p.y), r: r1(p.r) });
+        const onScreen = (x: number, y: number, z: number) => { const q = project(s.vp, [x * s.ringRadius, y * s.ringRadius, z * s.ringRadius], this.cssW, this.cssH); return [r1(q.x), r1(q.y)]; };
+        const orbit = (k: number) => Array.from({ length: this.orrery.orbits.length / ORBIT_BODIES.length / RING_FLOATS }, (_, i) => {
+            const o = (k * (this.orrery.orbits.length / ORBIT_BODIES.length)) + i * RING_FLOATS;
+            return onScreen(this.orrery.orbits[o], this.orrery.orbits[o + 1], this.orrery.orbits[o + 2]);
+        });
+        return {
+            view: 'system', m: r2(this.system.m), pitch: r1(this.system.pitch ?? 0), yaw: r1(this.system.yaw ?? 0),
+            sun: { ...at(f.sun), glow: r1((f.sun.r / 0.075) * 0.5), dim: 1 },
+            earth: { ...at(f.earth), lon: r2(f.earthLon), au: r5(f.earthAu) },
+            moon: at(f.moon),
+            planets: f.spots.map((p, k) => ({ n: p.name, ...at(p), lon: r2(this.astro.planets(new Date(this.lastMs))[k].lon), g: r2(f.draws[k].gain), hi: r2(f.draws[k].hi), v: 1 })),
+            ring: { R: s.ringRadius, moonR: 0 },
+            ...(this.o.params.capture && this.orrery.ready === ORBIT_BODIES.length ? { orbits: Object.fromEntries(ORBIT_BODIES.map((n, k) => [n, orbit(k)])) } : {}),
+            sight: f.sight && { n: f.sight.name, lon: r2(f.sight.lon), sector: f.sight.sector, pts: f.sight.points.map(p => onScreen(p[0], p[1], p[2])) },
+        };
     }
 
     private earthBodies(s: SceneState) {
@@ -733,10 +853,16 @@ class Renderer implements GlHandle {
             this.sky.mix = frame.reduced ? goal : clamp(this.sky.mix + (goal > this.sky.mix ? step : -step), 0, 1);
         }
         const inSky = this.sky.mix >= 0.5;
+        const toSun = this.system.on ? 1 : 0;                        // the move into or out of System (hidden under the dip when it is to or from My Sky)
+        if (this.sky.mix > 0) { if (inSky) this.system.m = toSun; }
+        else if (this.system.m !== toSun) {
+            const step = Math.min(frame.dtMs, 50) / SYSTEM_MOVE_MS;
+            this.system.m = frame.reduced ? toSun : clamp(this.system.m + (toSun > this.system.m ? step : -step), 0, 1);
+        }
 
         // The auto tour: nobody has touched it for a while, so it moves to the next view (and stops at once on any input).
         const tour = stepTour(this.tour, {
-            enabled: this.settings.tour, reduced: frame.reduced, hidden: document.hidden, menuOpen: document.getElementById('sky-menu') !== null,
+            enabled: this.settings.tour && this.system.m === 0, reduced: frame.reduced, hidden: document.hidden, menuOpen: document.getElementById('sky-menu') !== null,
             timeAway: this.paused !== null || this.scrub.dragging || isScrubbed(this.scrub), ready: this.revealed && this.intro.state === 'done',
             touched: this.touched, frame: this.frame(),
         }, frame.dtMs, this.o.params.tourMs ? { idleMs: this.o.params.tourMs[0], dwellMs: this.o.params.tourMs[1] } : undefined);
@@ -744,10 +870,12 @@ class Renderer implements GlHandle {
         this.tour = tour.state;
         if (tour.go) this.setFrame(tour.go);
 
-        const ig = inSky ? null : this.introNow(performance.now());
+        const m = inSky ? 0 : this.system.m;
+        const ig = inSky || m > 0 ? null : this.introNow(performance.now());
         const t0 = performance.now();
-        const s = inSky ? this.buildSky(frame) : this.buildState(frame, ig);
-        s.dim = ease(Math.abs(this.sky.mix - 0.5) * 2);
+        const base = inSky ? this.buildSky(frame) : this.buildState(frame, ig);
+        const s = m > 0 ? this.buildSystem(base, frame, smoother(m)) : base;
+        s.dim = ease(Math.abs(this.sky.mix - 0.5) * 2) * (m > 0 && this.settings.mirror ? ease(Math.abs(m - 0.5) * 2) : 1);   // a mirrored Earth flips under a dip
         if (!inSky && this.sky.mix > 0) s.zoom = this.zoomAt(s);
         this.scene.draw(s);
         const common = {
@@ -761,6 +889,9 @@ class Renderer implements GlHandle {
                 ...(f.moon.up ? { moon: { x: f.moon.x, y: f.moon.y, r: f.moon.r, earth: { x: f.moon.x, y: f.moon.y - 1, r: 0 }, hidden: !f.moon.v, glyph: f.moon.glyph } } : {}),   // the label hangs below the Moon
                 ...(f.sun.alt > 0 ? { sun: { x: f.sun.x, y: f.sun.y, glow: f.sun.glow } } : {}),
             });
+        } else if (m > 0 && this.systemFrame) {
+            const o = this.systemFrame;
+            this.labels.update({ ...common, rects: this.skyRects, planets: o.views, sun: { x: o.sun.x, y: o.sun.y, glow: (o.sun.r / 0.075) * 0.5 } });
         } else {
             const body = this.bodyScreen(s);
             this.labels.update({
@@ -771,7 +902,10 @@ class Renderer implements GlHandle {
                 ...(ig ? { progress: (i: number, n: number) => labelProgress(ig.t, i, n) } : {}),
             });
         }
-        this.labels.setNote(inSky && f ? skyNote(this.look, this.observer.place, f.sun.alt) : null, s.dim);
+        const o = m > 0 ? this.systemFrame : null;
+        const narrow = this.cssW < 768 || this.cssH < 480;           // no rhythm controls there
+        if (o) this.labels.setNote(systemNote(o.earthLon, o.earthAu, !frame.frozen && this.paused === null && this.rate < 5, narrow), s.dim * smoother(m));
+        else this.labels.setNote(inSky && f ? skyNote(this.look, this.observer.place, f.sun.alt) : null, s.dim);
         this.labels.setTitle(ig ? ig.parts.title : 0);
         this.publishBodies(s);
         const act = this.perf.frame(frame.dtMs, performance.now() - t0, performance.now(), this.scene.gpuMs());

@@ -1,12 +1,14 @@
 // Pointer gestures on the GL canvas, one finger or the mouse: press on the Earth (or the disc inside the Moon
 // ring) and drag sideways to turn time, press anywhere else and drag up or down to tilt the camera, tap twice
-// to put the view back. In My Sky the ground turns time and the sky is dragged to look around. Pure DOM
-// plumbing: what a gesture means is decided by the host (the renderer).
+// to put the view back. In My Sky the ground turns time and the sky is dragged to look around; in System the Earth
+// is dragged along its orbit. A tap is offered to the host first. Pure DOM plumbing: what a gesture means is decided
+// by the host (the renderer).
 
 export interface InputHost {
     pick(x: number, y: number): 'scrub' | 'tilt' | 'look';       // CSS px relative to the canvas
-    grab(): void;
-    scrub(dx: number, dtMs: number): void;              // sideways movement since the last event
+    grab(x: number, y: number): void;
+    scrub(dx: number, dtMs: number, x: number, y: number): void;   // sideways movement since the last event, and where the pointer is
+    tap(x: number, y: number): boolean;                 // a short press without a drag; true when used (no double tap then)
     release(): void;
     tilt(dy: number): void;                             // vertical movement since the last event
     look(dx: number, dy: number): void;                 // movement since the last event (My Sky)
@@ -37,7 +39,7 @@ export function attachInput(canvas: HTMLCanvasElement, host: InputHost): () => v
         active = { id: e.pointerId, kind, x: p.x, y: p.y, t: e.timeStamp, x0: p.x, y0: p.y, t0: e.timeStamp };
         canvas.setPointerCapture(e.pointerId);
         canvas.style.cursor = 'grabbing';
-        if (kind === 'scrub') host.grab();
+        if (kind === 'scrub') host.grab(p.x, p.y);
     };
 
     const move = (e: PointerEvent) => {
@@ -49,7 +51,7 @@ export function attachInput(canvas: HTMLCanvasElement, host: InputHost): () => v
         if (e.pointerId !== active.id) return;
         const dx = p.x - active.x, dy = p.y - active.y, dt = e.timeStamp - active.t;
         active.x = p.x; active.y = p.y; active.t = e.timeStamp;
-        if (active.kind === 'scrub') host.scrub(dx, dt);
+        if (active.kind === 'scrub') host.scrub(dx, dt, p.x, p.y);
         else if (active.kind === 'look') host.look(dx, dy);
         else host.tilt(dy);
     };
@@ -63,6 +65,7 @@ export function attachInput(canvas: HTMLCanvasElement, host: InputHost): () => v
         if (a.kind === 'scrub') host.release();
         const moved = Math.hypot(a.x - a.x0, a.y - a.y0);
         if (e.type === 'pointerup' && e.timeStamp - a.t0 < TAP_MAX_MS && moved < TAP_MAX_MOVE_PX) {
+            if (host.tap(a.x, a.y)) { lastTap = null; return; }
             if (lastTap && e.timeStamp - lastTap.t < DOUBLE_TAP_MS && Math.hypot(a.x - lastTap.x, a.y - lastTap.y) < DOUBLE_TAP_PX) {
                 lastTap = null;
                 host.reset();

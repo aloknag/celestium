@@ -26,11 +26,11 @@ describe('the order', () => {
     });
 });
 
-describe('My Sky', () => {
-    it('is never part of the tour: it neither goes there nor leaves it', () => {
-        expect(TOUR_ORDER).not.toContain('mysky');
-        expect(run(initialTour, {}, 60_000, 16, 'mysky').moves).toEqual([]);
-        expect(run(initialTour, {}, 60_000).moves.map(m => m.to)).not.toContain('mysky');
+describe('My Sky and System', () => {
+    it.each(['mysky', 'system'] as const)('%s is never part of the tour: it neither goes there nor leaves it', (view) => {
+        expect(TOUR_ORDER).not.toContain(view);
+        expect(run(initialTour, {}, 60_000, 16, view).moves).toEqual([]);
+        expect(run(initialTour, {}, 60_000).moves.map(m => m.to)).not.toContain(view);
     });
 });
 

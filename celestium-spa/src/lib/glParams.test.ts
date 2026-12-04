@@ -39,6 +39,7 @@ describe('parseGlParams', () => {
         expect(parseGlParams('?gl=1&lat=-33.9&lon=151.2').pinned).toBe(true);
         expect(parseGlParams('?gl=1&lat=200').pinned).toBe(false);       // out of range: the default pin
         expect(parseGlParams('?frame=mysky').frame).toBe('float');         // without gl=1 nothing is read
+        expect(parseGlParams('?gl=1&frame=system')).toMatchObject({ frame: 'system', frameSet: true });
     });
     it('pitch is clamped to 18..90 (Cosmos to Dial) and junk is ignored', () => {
         expect(parseGlParams('?gl=1&pitch=45').pitchDeg).toBe(45);

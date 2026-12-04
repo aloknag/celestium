@@ -13,7 +13,9 @@ uniform mat4 uVP;
 uniform vec3 uEye;
 uniform vec3 uSun;            // unit vector toward the Sun
 uniform mat3 uEarthRot;       // Earth-fixed to world
-uniform float uPix;           // world units per render-target pixel at the Earth
+uniform float uPix;           // the same per radius of the Earth drawn
+uniform vec3 uAt;             // where the Earth is drawn and how big (System; the origin and 1 in the Earth views)
+uniform float uK;
 uniform sampler2D uDay;
 uniform sampler2D uLights;
 uniform sampler2D uClouds;
@@ -35,7 +37,7 @@ vec3 rotZ(vec3 v, float a) {
 }
 
 void main() {
-    vec3 ro = uEye;
+    vec3 ro = (uEye - uAt) / uK;
     vec3 rd = normalize(vWorld - uEye);
     float b = dot(ro, rd);
     float oc2 = dot(ro, ro);
@@ -129,7 +131,7 @@ void main() {
     float cov = clamp((1.0 - h) / uPix + 0.5, 0.0, 1.0);
     outColor = vec4(surf * cov * uFx.x + glow, cov * uFx.x);   // premultiplied: the planet is opaque once ignited (a fade is a fade, not a black disc), the glow is additive
 
-    vec4 clip = uVP * vec4(P, 1.0);
+    vec4 clip = uVP * vec4(P * uK + uAt, 1.0);
     gl_FragDepth = cov > 0.5 ? clip.z / clip.w * 0.5 + 0.5 : 1.0;
 }
 `;

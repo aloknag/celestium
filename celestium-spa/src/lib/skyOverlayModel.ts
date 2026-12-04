@@ -13,7 +13,7 @@ export function overlayClass(w: number, h: number): OverlayClass {
 }
 
 const CHIP_H = 34;
-const CHIPS_W = 276;                 // the four frame chips and their gaps
+const CHIPS_W = 306;                 // the five frame chips and their gaps
 
 export function overlayRects(w: number, h: number): Rect[] {
     const cls = overlayClass(w, h);

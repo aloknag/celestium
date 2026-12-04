@@ -42,6 +42,14 @@ describe('skyScrub', () => {
         expect(dragBy(grab(initialScrub()), -10 * DAY, 16).offsetMs).toBe(-SCRUB.maxMs);
     });
 
+    it('takes a wider limit for System, and never cuts an offset already beyond the limit it is given', () => {
+        const far = dragBy(grab(initialScrub()), 200 * DAY, 16, 730 * DAY);
+        expect(far.offsetMs).toBe(200 * DAY);
+        expect(dragBy(far, DAY, 16, 730 * DAY).offsetMs).toBe(201 * DAY);
+        expect(dragBy(far, DAY, 16).offsetMs).toBe(200 * DAY);                  // back in an Earth view: held, not jumped to 3 days
+        expect(dragBy(far, -DAY, 16).offsetMs).toBe(199 * DAY);
+    });
+
     it('eases back to NOW within ~900 ms of release (1% of the offset)', () => {
         const r = dragged(6 * 3600e3); // a still release: no velocity
         const after = run(r, SCRUB.settleMs);
