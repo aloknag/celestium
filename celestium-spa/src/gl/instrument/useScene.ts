@@ -42,11 +42,12 @@ export function useStage(
                 pin: latitude === null || longitude === null ? null : { lat: latitude, lon: longitude },
             });
         };
+        // The observer reports every observed box once, after the browser's own layout: asking here as well would force
+        // a layout inside the commit that mounts the page.
         const observer = new ResizeObserver(publish);
         observer.observe(box);
         root.querySelectorAll('[data-clear]').forEach(el => observer.observe(el));
         window.addEventListener('resize', publish);
-        publish();
         return () => {
             observer.disconnect();
             window.removeEventListener('resize', publish);

@@ -2,14 +2,13 @@
 // screen each is a section that opens on a tap. They take plain values, so the day's turn does not re-render them.
 import { memo, useId, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
-import { motion } from 'framer-motion';
 
 import { useCosmicEvent } from '../../hooks/useCosmicEvent';
 import { constellationAtLongitude } from '../../lib/sky';
 import type { Place } from '../../lib/skyMySky';
 import { coordinateWords, eventWords, locationWords, moonLitPath, phaseHint, sectorName, sunGap, tideWords } from './model';
 import type { Mode } from './model';
-import { FOCUS, LINK, RULE } from './style';
+import { FOCUS, ignite, LINK, RULE } from './style';
 
 export interface SectionProps {
     wide: boolean;          // wide screens show every section open
@@ -25,14 +24,7 @@ function Section({ name, summary, wide, reduced, delay, children }: SectionProps
     const id = useId();
     const shown = wide || open;
     return (
-        <motion.section
-            data-section={name}
-            initial={reduced ? false : { opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: reduced ? 0 : 0.7, delay: reduced ? 0 : delay }}
-            aria-labelledby={`${id}-name`}
-            className={`${RULE} ${wide ? 'pt-3' : ''}`}
-        >
+        <section data-section={name} aria-labelledby={`${id}-name`} {...ignite(reduced, delay, `${RULE} ${wide ? 'pt-3' : ''}`)}>
             <h2 id={`${id}-name`} className="m-0 text-[15px] font-normal text-night-dim">
                 {wide ? name : (
                     <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(o => !o)} className={`flex min-h-[48px] w-full items-center gap-4 text-left ${FOCUS}`}>
@@ -45,7 +37,7 @@ function Section({ name, summary, wide, reduced, delay, children }: SectionProps
                 )}
             </h2>
             <div id={id} hidden={!shown} className={wide ? 'pt-1.5' : 'pb-4'}>{children}</div>
-        </motion.section>
+        </section>
     );
 }
 

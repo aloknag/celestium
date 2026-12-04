@@ -25,3 +25,8 @@
 .gl-root .digit[data-prev]::before { content: attr(data-prev); position: absolute; left: 0; right: 0; bottom: 100%; }
 @keyframes digit-roll { from { transform: translateY(100%); } to { transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .gl-root .digit[data-prev] { animation: none; } }
+
+/* The Instrument lights up in sequence (instrument/style.ts ignite sets the delays). */
+.gl-root .ignite { animation: ignite 0.8s ease-out both; }
+@keyframes ignite { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .gl-root .ignite { animation: none; } }
