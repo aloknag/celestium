@@ -100,6 +100,7 @@ export class Labels {
     private readonly pEls: HTMLSpanElement[] = [];                   // the planets' names, made when the first frame names them
     private readonly pShown: number[] = [];
     private readonly pSize: Array<[number, number]> = [];
+    private readonly pMeasured = new Map<string, [number, number]>();   // sizes of the planets' words, by the word
     private readonly pLast: Array<[number, number, number]> = [];
     private readonly pColor: string[] = [];
     private readonly pText: string[] = [];
@@ -201,6 +202,7 @@ export class Labels {
             });
             const mw = this.moonEl.offsetWidth, mh = this.moonEl.offsetHeight;
             if (mw > 0) this.moonSize = [mw, mh > 0 ? mh : 11];
+            this.pMeasured.clear();
             this.pEls.forEach((_, i) => this.measurePlanet(i));
             this.pPlaced = null;                       // widths may have changed
         }
@@ -293,10 +295,17 @@ export class Labels {
         this.updatePlanets(v, planetBoxes, vis, k, stronger);
     }
 
+    // A planet's words are few (its name, and the name with an edge arrow) and their font fixed, so each is measured once:
+    // measuring forces a layout, and while time turns planets swap between the two as they cross the screen edges.
     private measurePlanet(i: number): void {
-        const el = this.pEls[i];
-        const w = el.offsetWidth, h = el.offsetHeight;
-        this.pSize[i] = [w > 0 ? w : (el.textContent ?? '').length * 6.6, h > 0 ? h : 11];
+        const el = this.pEls[i], text = el.textContent ?? '';
+        let size = this.pMeasured.get(text);
+        if (!size) {
+            const w = el.offsetWidth, h = el.offsetHeight;
+            size = [w > 0 ? w : text.length * 6.6, h > 0 ? h : 11];
+            if (w > 0) this.pMeasured.set(text, size);
+        }
+        this.pSize[i] = size;
     }
 
     // The planets' names. One that is on the screen stands just inside the ring, off its disc; one beyond a screen edge (a phone crops the
