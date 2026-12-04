@@ -364,6 +364,11 @@ export class Labels {
     // never shows through another while it fades out.
     private updatePlanets(v: LabelView, placed: Array<{ box: LabelBox; at: number } | null>, vis: boolean[], k: number, stronger: Array<{ rect: Rect; o: number }>): void {
         const ps = v.planets ?? [];
+        for (let i = ps.length; i < this.pEls.length; i++) {             // a name this view does not use (System's EARTH) goes
+            if (this.pLast[i][2] === 0) continue;
+            this.pEls[i].style.opacity = '0';
+            this.pLast[i][2] = 0; this.pShown[i] = 0; this.pBox[i] = null;
+        }
         const strong = stronger.filter(s => s.o > GHOST).map(s => s.rect);
         const done = this.pSettled;                  // same placement, same stronger names, every fade arrived: nothing would be written
         if (done && !v.progress && done.placed === placed && sameRects(done.strong, strong) && placed.every((pl, i) => (pl !== null && vis[pl.at] === true ? 1 : 0) === this.pShown[i])) {

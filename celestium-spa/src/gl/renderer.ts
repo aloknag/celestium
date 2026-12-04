@@ -169,6 +169,7 @@ class Renderer implements GlHandle {
     private readonly orrery = new SystemLayer();
     private systemFrame: SystemFrame | null = null;
     private rate = 1;                                                 // model time per real time: about 1 at NOW
+    private namesGone = false;                                        // the move into or out of System has faded the names out
     private readonly layer = new PlanetLayer();                       // the planets on the screen: the discs, their names, the published geometry
     private sunScreen = { x: -1e4, y: -1e4, glow: 0 };                // the Sun's glow on screen (CSS px): the planets' markers keep off it
     private fitKey = '';
@@ -887,7 +888,14 @@ class Renderer implements GlHandle {
             dist: s.dist, ringRadius: s.ringRadius, opacity: s.dim, dtMs: frame.dtMs,
         };
         const f = this.skyFrame;
-        if (inSky && f) {
+        // The names step back while the System move runs (gone from 0.2 s in until 0.2 s before it lands): moving them costs a
+        // phone as much as the picture does.
+        const names = m > 0 && m < 1 ? clamp((Math.abs(m - 0.5) - 0.37) / 0.13, 0, 1) : 1;
+        const skip = names === 0 && this.namesGone;
+        this.namesGone = names === 0;
+        common.opacity *= names;
+        if (skip) { /* all faded out and nothing moves in them */ }
+        else if (inSky && f) {
             this.labels.update({
                 ...common, rects: this.skyRects, planets: f.views, anchors: f.anchors, compass: f.compass,
                 ...(f.moon.up ? { moon: { x: f.moon.x, y: f.moon.y, r: f.moon.r, earth: { x: f.moon.x, y: f.moon.y - 1, r: 0 }, hidden: !f.moon.v, glyph: f.moon.glyph } } : {}),   // the label hangs below the Moon
@@ -922,7 +930,14 @@ class Renderer implements GlHandle {
             this.perf.arm(performance.now());
             this.o.canvas.dataset.glReady = '1';
             this.o.onReady();
+            this.prepareSystem();
         }
+    }
+
+    // System's orbits, sampled in idle moments once the sky is up, so the move there does not pay for them.
+    private prepareSystem(): void {
+        const later = window.requestIdleCallback ?? ((f: () => void) => window.setTimeout(f, 60));
+        later(() => { if (!this.disposed && this.orrery.sample(new Date(this.lastMs))) this.prepareSystem(); });
     }
 
     dispose(): void {

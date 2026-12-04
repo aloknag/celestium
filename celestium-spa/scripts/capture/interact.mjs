@@ -1018,6 +1018,9 @@ if (want('system')) {
         const s = await bodies(page);
         await page.mouse.click(s.earth.x, s.earth.y);
         check('system: a tap on the Earth there comes back to the view you came from (Float)', (await onEarth(page)) && (await pressed(page)) === 'float', await pressed(page));
+        await wait(page, 600);
+        const left = await page.evaluate(() => [...document.querySelectorAll('[data-gl="labels"] span')].filter((s) => s.textContent === 'EARTH' && Number(getComputedStyle(s).opacity) > 0.05).length);
+        check('system: and no name of System\'s is left on screen there', left === 0, `${left} EARTH names still drawn`);
         await chip(page, 'DIAL').click(); await wait(page, 1400);
         const d = await bodies(page);
         await page.mouse.click(d.sun.x, d.sun.y);

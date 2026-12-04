@@ -60,7 +60,7 @@ for (const v of VIEWS) {
                 await page.waitForTimeout(2500);                                          // dip, fade, texture fade-in, JIT warm-up
                 if (HOLD) await page.keyboard.down(HOLD);
                 await page.evaluate(() => window.__celestium.reset());
-                if (CLICK) await page.locator('[data-sky="frames"] button', { hasText: CLICK }).click();
+                if (CLICK) await page.locator('[data-sky="frames"] button', { hasText: CLICK }).dispatchEvent('click');   // the perf box covers the chips
                 await page.waitForTimeout(SECS * 1000);
                 const s = await page.evaluate(() => window.__celestium.perf());
                 Object.assign(row, {

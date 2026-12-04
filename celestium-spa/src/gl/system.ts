@@ -74,7 +74,7 @@ export interface SystemFrame {
 }
 
 export class SystemLayer {
-    // one instance per orbit segment, ring units; sampled one orbit a frame so the move stays smooth
+    // one instance per orbit segment, ring units; sampled ahead of time in idle moments (else one orbit a frame)
     readonly orbits = new Float32Array(new ArrayBuffer(ORBIT_BODIES.length * ORBIT_N * RING_FLOATS * 4));
     ready = 0;
     private readonly extra = new Float32Array(new ArrayBuffer(EXTRA_MAX * RING_FLOATS * 4));
@@ -86,11 +86,14 @@ export class SystemLayer {
     private seen: { at: number[]; focus: PlanetName | null; w: number } | null = null;
     private views: PlanetLabelView[] = [];
 
-    private sample(date: Date): void {
+    // One more orbit, if any is missing; false once all are in.
+    sample(date: Date): boolean {
+        if (this.ready >= ORBIT_BODIES.length) return false;
         const body = ORBIT_BODIES[this.ready], pts = orbitPoints(body, date, ORBIT_N);
         const alpha = body === 'Earth' ? 0.24 : 0.14;
         pts.forEach((p, i) => this.put(this.orbits, this.ready * ORBIT_N + i, p, pts[(i + 1) % ORBIT_N], RING_RGB, alpha));
         this.ready++;
+        return this.ready < ORBIT_BODIES.length;
     }
 
     private put(into: Float32Array, i: number, a: Vec3, b: Vec3, rgb: Vec3, alpha: number): void {
@@ -103,7 +106,7 @@ export class SystemLayer {
 
     frame(i: SystemInput): SystemFrame {
         const { w, h, a, m } = i;
-        if (this.ready < ORBIT_BODIES.length) this.sample(i.date);
+        this.sample(i.date);
         const fit = systemFit(w, h, i.pitchDeg);
         const fb = systemFraming(w, h, fit);
         const R = a.ringRadius, ppu = fb.ppu;

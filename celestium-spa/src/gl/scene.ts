@@ -89,14 +89,14 @@ export class Scene {
     private readonly maskBuf: WebGLBuffer;
     private readonly mask: Float32Array<ArrayBuffer>;
     private readonly maskProbes: number[];                       // a dozen segments spread round both rings: where they are says whether the ring has moved
-    private readonly maskSeen = { rects: null as Rect[] | null, w: 0, h: 0, R: 0, moonR: 0, at: new Float64Array(24) };   // what the last full mask update looked at
+    private readonly maskSeen = { step: 1, rects: null as Rect[] | null, w: 0, h: 0, R: 0, moonR: 0, at: new Float64Array(24) };   // what the last full mask update looked at
     private readonly tex = {} as Record<MapName, WebGLTexture>;
     private readonly planetPos = new Float32Array(20);          // the planets' uniform arrays: five vec4 each, reused every frame
     private readonly planetTint = new Float32Array(20);
     private readonly planetShape = new Float32Array(20);
     private planetShown: PlanetDraw[] | null = null;          // whose values the planets' uniforms hold
     private atmosphere: Prog | null = null;                    // made the first time My Sky is drawn
-    private hairs: { orbit: WebGLVertexArrayObject; extra: WebGLVertexArrayObject; orbitBuf: WebGLBuffer; extraBuf: WebGLBuffer; uploaded: number } | null = null;   // System's, made when first drawn
+    private hairs: { orbit: WebGLVertexArrayObject; extra: WebGLVertexArrayObject; orbitBuf: WebGLBuffer; extraBuf: WebGLBuffer; ones: WebGLBuffer; uploaded: number } | null = null;   // System's, made when first drawn
     private target: Target | null = null;
     private bloomA: Target | null = null;
     private bloomB: Target | null = null;
@@ -202,7 +202,8 @@ export class Scene {
     // changed: a camera at rest, a frozen sky and the slow sway skip most frames.
     private updateMask(s: SceneState): void {
         const seen = this.maskSeen;
-        let stale = seen.rects !== s.rects || seen.w !== s.cssW || seen.h !== s.cssH
+        const step = s.system && s.system.m < 1 ? 4 : 1;          // the move into or out of System: judge every fourth segment
+        let stale = seen.step !== step || seen.rects !== s.rects || seen.w !== s.cssW || seen.h !== s.cssH
             || Math.abs(seen.R - s.ringRadius) > 1e-6 || Math.abs(seen.moonR - s.moonRingRadius) > 1e-6;
         for (let k = 0; k < this.maskProbes.length && !stale; k++) {
             const p = this.segmentAt(this.maskProbes[k], s);
@@ -211,13 +212,14 @@ export class Scene {
         if (!stale) return;
         const m = this.mask;
         const d = this.ringData, z = s.horizon?.zenith, f = s.fwd;
-        for (let i = 0; i < this.ringCount; i++) {
+        for (let i = 0; i < this.ringCount; i += step) {
             const o = i * RING_FLOATS;
             // My Sky: under the horizon or behind the viewer is not drawn, which is cheap to know without projecting
             if (z !== undefined && (d[o] * z[0] + d[o + 1] * z[1] + d[o + 2] * z[2] < 0 || d[o] * f[0] + d[o + 1] * f[1] + d[o + 2] * f[2] <= 0)) { m[i] = 0; continue; }
             const p = this.segmentAt(i, s);
-            m[i] = maskAlpha(p.x, p.y, s.cssW, s.cssH, s.rects, EDGE_SLACK_PX);
+            m.fill(maskAlpha(p.x, p.y, s.cssW, s.cssH, s.rects, EDGE_SLACK_PX), i, i + step);
         }
+        seen.step = step;
         const gl = this.gl;
         gl.bindBuffer(gl.ARRAY_BUFFER, this.maskBuf);
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, m);
@@ -516,7 +518,6 @@ export class Scene {
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, sys.lines, 0, sys.lineCount * RING_FLOATS);
         gl.uniform1f(p.loc('uMoonScale'), s.ringRadius);
         gl.uniform1f(p.loc('uReveal'), 2);
-        gl.vertexAttrib1f(4, 1);
         gl.uniform1f(p.loc('uGain'), sys.m);
         gl.bindVertexArray(h.orbit);
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, sys.ready * (sys.orbits.length / RING_FLOATS / 6));     // six orbits, so many segments each
@@ -528,13 +529,16 @@ export class Scene {
     private makeHairs(sys: NonNullable<SceneState['system']>) {
         const gl = this.gl, S = RING_FLOATS * 4;
         const orbitBuf = makeBuffer(gl, sys.orbits, gl.DYNAMIC_DRAW), extraBuf = makeBuffer(gl, sys.lines, gl.DYNAMIC_DRAW);
+        // never faded by text: a mask of ones, so the vertex layout is the ring's and the driver compiles nothing new mid-move
+        const ones = makeBuffer(gl, new Float32Array(sys.orbits.length / RING_FLOATS).fill(1));
         const vao = (buffer: WebGLBuffer) => makeVao(gl, [
             { buffer, loc: 0, size: 3, stride: S, offset: 0, divisor: 1 },
             { buffer, loc: 1, size: 3, stride: S, offset: 12, divisor: 1 },
             { buffer, loc: 2, size: 4, stride: S, offset: 24, divisor: 1 },
             { buffer, loc: 3, size: 2, stride: S, offset: 40, divisor: 1 },
+            { buffer: ones, loc: 4, size: 1, divisor: 1 },
         ]);
-        return { orbit: vao(orbitBuf), extra: vao(extraBuf), orbitBuf, extraBuf, uploaded: -1 };
+        return { orbit: vao(orbitBuf), extra: vao(extraBuf), orbitBuf, extraBuf, ones, uploaded: -1 };
     }
 
     private drawAtmosphere(s: SceneState, h: NonNullable<SceneState['horizon']>): void {
@@ -556,7 +560,7 @@ export class Scene {
     dispose(): void {
         const gl = this.gl;
         if (this.atmosphere) gl.deleteProgram(this.atmosphere.p);
-        if (this.hairs) { gl.deleteVertexArray(this.hairs.orbit); gl.deleteVertexArray(this.hairs.extra); gl.deleteBuffer(this.hairs.orbitBuf); gl.deleteBuffer(this.hairs.extraBuf); }
+        if (this.hairs) { gl.deleteVertexArray(this.hairs.orbit); gl.deleteVertexArray(this.hairs.extra); gl.deleteBuffer(this.hairs.orbitBuf); gl.deleteBuffer(this.hairs.extraBuf); gl.deleteBuffer(this.hairs.ones); }
         for (const k of Object.keys(this.p) as Slot[]) gl.deleteProgram(this.p[k].p);
         for (const k of Object.keys(this.tex) as MapName[]) gl.deleteTexture(this.tex[k]);
         if (this.target) freeTarget(gl, this.target);
