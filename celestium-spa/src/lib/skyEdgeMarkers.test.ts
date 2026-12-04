@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { MARKER_GAP, MARKER_INSET, MARKER_SLIDE, edgeBeyond, markerText, placeMarkers } from './skyEdgeMarkers';
+import { MARKER_GAP, MARKER_INSET, MARKER_INWARD, MARKER_SLIDE, edgeBeyond, markerText, placeMarkers } from './skyEdgeMarkers';
 import type { MarkerIn } from './skyEdgeMarkers';
 import { rectsOverlap } from './skyOverlayModel';
 import type { Rect } from './skyOverlayModel';
@@ -109,6 +109,25 @@ describe('placeMarkers', () => {
         expect(at(out, 2)!.cx).not.toBe(204);
         expect(rectsOverlap(box(out[0].cx, out[0].cy), box(out[1].cx, out[1].cy))).toBe(false);
         expect(out.every(o => o.cy === MARKER_INSET + H / 2)).toBe(true);
+    });
+
+    it('steps inward past a strip of text along the top or bottom edge (the sentence, the controls, the readout), no further than it may', () => {
+        const strip: Rect = { x0: 0, y0: VH - 100, x1: VW, y1: VH };               // the bottom of a desktop screen: sentence and rhythm controls from edge to edge
+        const [out] = placeMarkers([m(1, 'bottom', 200, VH + 5)], [strip], VW, VH);
+        expect(out.cx).toBe(200);
+        expect(out.cy).toBe(strip.y0 - MARKER_GAP - H / 2);                        // just clear of it
+        const [top] = placeMarkers([m(2, 'top', 200, -5)], [{ x0: 0, y0: 0, x1: VW, y1: 150 }], VW, VH);
+        expect(top.cy).toBe(150 + MARKER_GAP + H / 2);
+        const tall: Rect = { x0: 0, y0: VH - MARKER_INWARD - MARKER_INSET - 40, x1: VW, y1: VH };
+        expect(placeMarkers([m(3, 'bottom', 200, VH + 5)], [tall], VW, VH)).toEqual([]);
+        expect(placeMarkers([m(4, 'left', -20, 400)], [{ x0: 0, y0: 0, x1: 150, y1: VH }], VW, VH)).toEqual([]);   // a side marker never steps into the sky
+    });
+
+    it('slides along the edge before it steps inward', () => {
+        const box1: Rect = { x0: 150, y0: VH - 100, x1: 250, y1: VH };             // only part of the strip is taken: go round it along the edge
+        const [out] = placeMarkers([m(1, 'bottom', 200, VH + 5)], [box1], VW, VH);
+        expect(out.cy).toBe(VH - MARKER_INSET - H / 2);
+        expect(Math.abs(out.cx - 200)).toBeGreaterThan(50);
     });
 
     it('gives the same answer for the same input, whatever order the planets come in', () => {
