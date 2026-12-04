@@ -217,7 +217,8 @@ export class Scene {
             // My Sky: under the horizon or behind the viewer is not drawn, which is cheap to know without projecting
             if (z !== undefined && (d[o] * z[0] + d[o + 1] * z[1] + d[o + 2] * z[2] < 0 || d[o] * f[0] + d[o + 1] * f[1] + d[o + 2] * f[2] <= 0)) { m[i] = 0; continue; }
             const p = this.segmentAt(i, s);
-            m.fill(maskAlpha(p.x, p.y, s.cssW, s.cssH, s.rects, EDGE_SLACK_PX), i, i + step);
+            const alpha = maskAlpha(p.x, p.y, s.cssW, s.cssH, s.rects, EDGE_SLACK_PX);
+            if (step === 1) m[i] = alpha; else m.fill(alpha, i, i + step);       // a call per segment costs a phone in Stand, where this runs often
         }
         seen.step = step;
         const gl = this.gl;
