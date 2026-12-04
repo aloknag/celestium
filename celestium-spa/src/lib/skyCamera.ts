@@ -40,7 +40,7 @@ export const dialWeight = (pitchDeg: number): number => smoothstep(72, 88, pitch
 
 // Camera on a sphere: pitch above the reference plane, yaw about its pole; up is d(eye)/d(pitch),
 // which stays well defined at the pole (it points away from the camera's azimuth).
-function orbit(pitchRad: number, yawRad: number): CameraPose {
+export function orbit(pitchRad: number, yawRad: number): CameraPose {
     const cp = Math.cos(pitchRad), sp = Math.sin(pitchRad), cy = Math.cos(yawRad), sy = Math.sin(yawRad);
     return { eyeDir: [cp * cy, cp * sy, sp], up: [-sp * cy, -sp * sy, cp] };
 }
