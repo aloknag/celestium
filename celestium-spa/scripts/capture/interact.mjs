@@ -896,6 +896,12 @@ if (want('mysky')) {
         const bad = rows.filter((r) => /below the horizon/.test(r.text) !== (b.planets.find((p) => p.n === r.n).alt <= 0) || (/below the horizon/.test(r.text) && !/rises in|does not rise/.test(r.text)));
         check('mysky: a planet under the horizon says so, with when it rises; one above says morning or evening', rows.length === 5 && bad.length === 0, rows.map((r) => `${r.n}: ${r.text.match(/below the horizon · [a-z0-9 ]+|(evening|morning) sky/i)?.[0]}`).join('; '));
         check('mysky: the Menu says the Mirrored setting does not apply, and lists Shift with the arrows', menu.includes('Not used in My Sky') && menu.includes('look around'));
+        await page.locator('[data-wanderer="Saturn"]').click();                  // Saturn is up: the row rings it and closes the Menu
+        await wait(page, 900);
+        const hi = (await bodies(page)).planets.find((p) => p.n === 'Saturn');
+        check('mysky: choosing a planet that is up rings it in the sky and closes the Menu', hi.v === 1 && hi.hi > 0.5 && (await page.locator('#sky-menu').count()) === 0, `hi ${hi.hi}`);
+        await page.locator('[data-sky="menu-button"]').click();
+        await wait(page, 800);
         await page.locator('[data-sky="locate"]').click();
         await wait(page, 1500);
         const after = await bodies(page);
