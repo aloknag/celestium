@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FocusEvent, KeyboardEvent, ReactElement, ReactNode } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
+
+import { parseGlParams } from '../../lib/glParams';
 
 const ITEMS = [
     { to: '/cosmos', label: 'Open the instrument' },
@@ -12,7 +14,10 @@ const FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outli
 
 // Top-right disclosure menu: a button that reveals the way onward to the HUD and the manifesto.
 // Closes on Escape, on a press outside, when focus leaves, or when an item is picked.
-export function SkyMenu({ extra }: { extra?: ReactNode }): ReactElement {
+// With ?gl=1 its links keep the query, so moving around never drops back to the old look.
+export function SkyMenu({ extra, items = ITEMS }: { extra?: ReactNode; items?: ReadonlyArray<{ to: string; label: string }> }): ReactElement {
+    const { pathname, search } = useLocation();
+    const query = parseGlParams(search).enabled ? search : '';
     const [open, setOpen] = useState(false);
     const rootRef = useRef<HTMLDivElement>(null);
     const buttonRef = useRef<HTMLButtonElement>(null);
@@ -95,10 +100,11 @@ export function SkyMenu({ extra }: { extra?: ReactNode }): ReactElement {
                     transition={{ duration: reduced ? 0 : 0.16, ease: 'easeOut' }}
                     className={`absolute right-0 top-[calc(100%+8px)] z-20 m-0 min-w-[236px] list-none rounded-2xl border border-[rgba(190,205,255,0.18)] bg-[rgba(9,13,26,0.88)] p-1.5 shadow-[0_18px_40px_rgba(0,0,0,0.5)] backdrop-blur-[14px]${extra ? ' max-h-[calc(100dvh-84px)] overflow-y-auto overscroll-contain' : ''}`}
                 >
-                    {ITEMS.map((item, i) => (
+                    {items.map((item, i) => (
                         <li key={item.to} className={i > 0 ? 'border-t border-[rgba(190,205,255,0.1)]' : ''}>
                             <Link
-                                to={item.to}
+                                to={item.to + query}
+                                aria-current={item.to === pathname ? 'page' : undefined}
                                 onClick={() => setOpen(false)}
                                 className={`group flex min-h-[44px] items-center justify-between gap-[18px] rounded-[11px] px-3.5 text-[15px] text-night-text no-underline transition-colors hover:bg-[rgba(190,205,255,0.08)] focus-visible:bg-[rgba(190,205,255,0.08)] ${FOCUS}`}
                             >

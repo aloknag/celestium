@@ -13,3 +13,8 @@
 @media (max-height: 479.98px) {
     .gl-root .sky-note { @apply bottom-[48px]; }
 }
+
+/* The Instrument's Menu marks the page you are on. */
+.gl-root #sky-menu [aria-current='page'] {
+    @apply text-night-sun;
+}
