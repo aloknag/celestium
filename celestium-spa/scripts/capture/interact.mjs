@@ -1028,6 +1028,14 @@ if (want('system')) {
         const top = await bodies(page);
         await page.mouse.click(top.earth.x, top.earth.y);
         check('system: from the Dial it opens top-down, and a tap on the Earth goes back to the Dial', Math.abs(top.pitch - 90) < 0.5 && (await onEarth(page)) && (await pressed(page)) === 'dial', `pitch ${top.pitch}, ${await pressed(page)}`);
+        await chip(page, 'MY SKY').click();
+        check('system: from System, MY SKY goes there under its dip', await inSky(page));
+        await chip(page, 'SYSTEM').click();
+        check('system: and SYSTEM from My Sky comes back, a tap on the Earth then returning to My Sky', await inSystem(page));
+        await wait(page, 300);
+        const again = await bodies(page);
+        await page.mouse.click(again.earth.x, again.earth.y);
+        check('system: ... to My Sky, the view it was entered from', (await inSky(page)) && (await pressed(page)) === 'my sky', await pressed(page));
         check('system: in and out: no console errors', errors.length === 0, errors.join(' | '));
         await ctx.close();
     }
