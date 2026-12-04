@@ -1,8 +1,8 @@
 // Interaction checks for the GPU landing, driven through Edge with real pointer events, plus the frames for the
 // evidence sheets: scrub (8 frames while dragging the Earth, then the snap back), tilt (the Dial-to-Stand orbit),
 // the ignition (a frame every 350 ms), the frame chips, double-tap reset, the planets (Wave B: where they are, the Menu's
-// Wanderers, the highlight, YEAR, mirrored, keyboard, a phone), reduced motion.
-//   node scripts/capture/interact.mjs [--base http://localhost:5199] [--out ../docs/capture/t6] [--only ignition,scrub,tilt,frozen,menu,keys,tour,moon,credits,planets,title,reduced]
+// Wanderers, the highlight, YEAR, mirrored, keyboard, a phone), My Sky (Wave C), reduced motion.
+//   node scripts/capture/interact.mjs [--base http://localhost:5199] [--out ../docs/capture/t6] [--only ignition,scrub,tilt,frozen,menu,keys,tour,moon,credits,planets,title,mysky,reduced]
 // Prints PASS / FAIL per check and exits 1 if any failed. Stills go to the out folder (gitignored).
 import { chromium } from 'playwright-core';
 import * as Astronomy from 'astronomy-engine';
@@ -301,7 +301,7 @@ if (want('keys')) {
         stops.push(await page.evaluate(() => { const e = document.activeElement; if (!e || e === document.body) return null; const cs = getComputedStyle(e); return { name: (e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 14), ring: cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) >= 2 }; }));
     }
     const named = stops.filter(Boolean);
-    check('a11y: every control reached with Tab shows a focus ring, and the menu button, three chips and five rhythm buttons are among them', named.length >= 9 && named.every((s) => s.ring), named.map((s) => `${s.name}${s.ring ? '' : ' (NO RING)'}`).join(' | '));
+    check('a11y: every control reached with Tab shows a focus ring, and the menu button, four chips and five rhythm buttons are among them', named.length >= 10 && named.every((s) => s.ring), named.map((s) => `${s.name}${s.ring ? '' : ' (NO RING)'}`).join(' | '));
     check('keys: no console errors', errors.length === 0, errors.join(' | '));
     await ctx.close();
 }
@@ -761,6 +761,197 @@ if (want('planets')) {
         check('markers: with the sway on, over 3 s, no two names touch', worst === 0, `${worst}`);
         check('markers: and all five planets have their names the whole time', missing <= 5, `${missing} missing of 100 samples`);
         check('markers: no console errors (motion)', errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+}
+
+// ---- My Sky (Wave C) -----------------------------------------------------------------------------------------
+const PARIS = { lat: 48.86, lon: 2.35 }, SYDNEY = { lat: -33.87, lon: 151.21 };
+const turnTo = (a) => ((a + 540) % 360) - 180;                      // the shortest way, degrees
+// astronomy-engine's own topocentric altitude and azimuth, unrefracted
+function skyRef(name, t, { lat, lon }) {
+    const d = new Date(t), obs = new Astronomy.Observer(lat, lon, 0);
+    const eq = Astronomy.Equator(Astronomy.Body[name], d, obs, true, true);
+    return Astronomy.Horizon(d, obs, eq.ra, eq.dec);
+}
+const inSky = (page) => page.waitForFunction(() => { const b = JSON.parse(document.querySelector('canvas[data-sky="gl"]').dataset.glBodies ?? '{}'); return b.view === 'mysky' && b.mix === 1; }, null, { timeout: 8000 }).then(() => true, () => false);
+const onEarth = (page) => page.waitForFunction(() => { const b = JSON.parse(document.querySelector('canvas[data-sky="gl"]').dataset.glBodies ?? '{}'); return b.view === undefined && b.earth !== undefined; }, null, { timeout: 8000 }).then(() => true, () => false);
+const chip = (page, text) => page.locator('[data-sky="frames"] button', { hasText: text });
+const noteText = async (page) => (await page.locator('[data-sky="mysky-note"]').innerText().catch(() => ''))?.trim();
+const azGap = (a, b) => Math.abs(turnTo(a - b));
+// every body's published altitude and azimuth against the library, and its side of the screen against its azimuth
+async function bodiesMatch(page, place, label) {
+    const b = await bodies(page);
+    const list = [['Sun', b.sun], ['Moon', b.moon], ...b.planets.map((p) => [p.n, p])];
+    let worst = 0; const wrong = [];
+    for (const [name, pub] of list) {
+        const ref = skyRef(name, b.t, place);
+        worst = Math.max(worst, Math.abs(pub.alt - ref.altitude), azGap(pub.az, ref.azimuth) * Math.cos((ref.altitude * Math.PI) / 180));
+        if (pub.v) {
+            if (pub.alt <= 0) wrong.push(`${name} drawn below the horizon`);
+            if (Math.abs(turnTo(pub.az - b.look.az)) > 2 && Math.sign(pub.x - b.w / 2) !== Math.sign(turnTo(pub.az - b.look.az))) wrong.push(`${name} on the wrong side`);
+        }
+    }
+    check(`mysky: ${label}: Sun, Moon and planets at astronomy-engine's altitude and azimuth (within 0.3 degrees), the drawn ones above the horizon and on the right side`, worst < 0.3 && wrong.length === 0, `worst ${worst.toFixed(3)} deg ${wrong.join('; ')}`);
+    return b;
+}
+if (want('mysky')) {
+    const NIGHT = '2027-01-06T19:00:00Z', TWILIGHT = '2027-01-06T16:30:00Z', DAY = '2027-01-06T11:00:00Z';
+    for (const [label, t] of [['night', NIGHT], ['twilight', TWILIGHT], ['day', DAY]]) {
+        const { ctx, page, errors } = await open(`intro=0&cap=1&frame=mysky&t=${t}`);
+        check(`mysky: ?frame=mysky opens it (${label}), its chip pressed`, (await inSky(page)) && (await pressed(page)) === 'my sky', await pressed(page));
+        await wait(page, 700);
+        const b = await bodiesMatch(page, PARIS, label);
+        const note = await noteText(page);
+        const sunUp = b.sun.alt > 0;
+        check(`mysky: ${label}: the words say south from Paris, and that daylight hides the stars only when the Sun is up`, note.startsWith('Looking south from Paris') && note.includes('Daylight hides the stars') === sunUp, note.replace('\n', ' / '));
+        const compass = b.labels.filter((l) => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'].includes(l.n));
+        const horizonY = compass.find((l) => l.n === 'S')?.y - 11;
+        check(`mysky: ${label}: south is in the middle of a low horizon, and no name is drawn under the horizon but the compass`, Math.abs(compass.find((l) => l.n === 'S').x - b.w / 2) < 2 && horizonY > 0.66 * b.h && horizonY < 0.8 * b.h
+            && b.labels.filter((l) => l.v && !compass.includes(l)).every((l) => l.y < horizonY + 2), `horizon at ${Math.round(horizonY)} of ${b.h}`);
+        await page.screenshot({ path: path.join(OUT, `mysky-${label}.png`) });
+        check(`mysky: ${label}: no console errors`, errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+    {   // in and out by the chip and by the keyboard; the move takes about a second
+        const { ctx, page, errors } = await open('intro=0&cap=1');
+        await wait(page, 1200);
+        await chip(page, 'MY SKY').click();
+        const t0 = Date.now();
+        const mixes = [];
+        while (Date.now() - t0 < 3000) { const b = await bodies(page); if (b.mix !== undefined) mixes.push([Date.now() - t0, b.mix]); if (b.mix === 1) break; await wait(page, 50); }
+        const done = mixes.find(([, m]) => m === 1)?.[0] ?? Infinity;
+        check('mysky: the chip moves there in about a second (a dip, not a cut)', done > 600 && done < 2200 && mixes.some(([, m]) => m > 0.5 && m < 0.95), `${done} ms, mix ${mixes.slice(0, 6).map(([, m]) => m).join(' ')}`);
+        check('mysky: the canvas is renamed for the sky', (await page.locator('canvas[data-sky="gl"]').getAttribute('aria-label'))?.startsWith('The sky from your pin'));
+        await chip(page, 'FLOAT').click();
+        check('mysky: the FLOAT chip comes back to the Earth', (await onEarth(page)) && (await pressed(page)) === 'float', await pressed(page));
+        await chip(page, 'MY SKY').focus();
+        await page.keyboard.press('Enter');
+        check('mysky: Enter on the focused MY SKY chip goes there', await inSky(page));
+        await chip(page, 'DIAL').focus();
+        await page.keyboard.press('Space');
+        check('mysky: Space on the focused DIAL chip leaves for the Dial (it does not pause)', (await onEarth(page)) && (await status(page)) === 'Live sky' && (await pressed(page)) === 'dial', `${await pressed(page)}, ${await status(page)}`);
+        check('mysky: chips: no console errors', errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+    {   // looking around and turning time
+        const { ctx, page, errors } = await open(`intro=0&cap=1&frame=mysky&t=${NIGHT}`);
+        await inSky(page); await wait(page, 700);
+        const a = await bodies(page);
+        await page.mouse.move(640, 250); await page.mouse.down(); await page.mouse.move(840, 330, { steps: 8 }); await page.mouse.up();
+        await wait(page, 600);
+        const b = await bodies(page);
+        const saturn = (x) => x.planets.find((p) => p.n === 'Saturn');
+        check('mysky: dragging the sky looks round (right turns left, down looks up), and time does not move', turnTo(b.look.az - a.look.az) < -10 && b.look.alt > a.look.alt + 4 && b.t === a.t && (await status(page)) === 'Live sky', `${JSON.stringify(a.look)} -> ${JSON.stringify(b.look)}`);
+        check('mysky: and the sky goes with the finger', saturn(a).v && saturn(b).v && Math.abs(saturn(b).x - saturn(a).x - 200) < 60, `Saturn x ${saturn(a).x} -> ${saturn(b).x} for 200 px`);   // x only: off-centre points curve in a wide view
+        await page.mouse.dblclick(640, 250);
+        await wait(page, 900);
+        const c = await bodies(page);
+        check('mysky: a double tap looks back to the first view', Math.abs(turnTo(c.look.az - a.look.az)) < 0.5 && Math.abs(c.look.alt - a.look.alt) < 0.5, JSON.stringify(c.look));
+        await page.mouse.move(560, 660); await page.mouse.down(); await page.mouse.move(760, 660, { steps: 8 });
+        await wait(page, 150);
+        const d = await bodies(page);
+        check('mysky: dragging the ground turns time forward (rightward, from the north), and the view stays', d.t > c.t + 20 * 60_000 && Math.abs(turnTo(d.look.az - c.look.az)) < 0.5 && (await status(page)) === 'Simulated', `${Math.round((d.t - c.t) / 60_000)} min, ${await status(page)}`);
+        await bodiesMatch(page, PARIS, 'while time is turned');
+        await page.mouse.up();
+        const back = await statusIs(page, 'Live sky');
+        await wait(page, 300);
+        check('mysky: letting go eases back to now', back && Math.abs((await bodies(page)).t - c.t) < 1000, `${await status(page)}, off by ${(await bodies(page)).t - c.t} ms`);
+        await page.keyboard.press('Shift+ArrowRight'); await page.keyboard.press('Shift+ArrowRight'); await page.keyboard.press('Shift+ArrowUp');
+        await wait(page, 900);
+        const e = await bodies(page);
+        check('mysky: Shift with the arrows looks around, and time does not move', Math.abs(turnTo(e.look.az - c.look.az) - 20) < 0.5 && Math.abs(e.look.alt - c.look.alt - 7.5) < 0.5 && e.t === c.t && (await status(page)) === 'Live sky', JSON.stringify(e.look));
+        await page.keyboard.press('ArrowRight'); await wait(page, 300);
+        const f = await bodies(page);
+        check('mysky: an arrow alone turns time, as in the other views', f.t > e.t && (await status(page)) === 'Simulated' && Math.abs(turnTo(f.look.az - e.look.az)) < 0.5, `${(f.t - e.t) / 60_000} min`);
+        await page.keyboard.press('n');
+        check('mysky: N returns to now', await statusIs(page, 'Live sky'), await status(page));
+        check('mysky: gestures: no console errors', errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+    {   // a southern pin faces north; a drag of the ground goes the other way there
+        const { ctx, page, errors } = await open(`intro=0&cap=1&frame=mysky&lat=${SYDNEY.lat}&lon=${SYDNEY.lon}&t=${NIGHT}`);
+        await inSky(page); await wait(page, 700);
+        const a = await bodiesMatch(page, SYDNEY, 'from Sydney');
+        check('mysky: a southern pin faces north, and says it is your pin', a.look.az === 0 && (await noteText(page)).startsWith('Looking north from your pin'), `${a.look.az} ${await noteText(page)}`);
+        await page.mouse.move(760, 660); await page.mouse.down(); await page.mouse.move(560, 660, { steps: 8 });
+        await wait(page, 150);
+        const b = await bodies(page);
+        check('mysky: there the ground dragged leftward goes forward in time', b.t > a.t + 20 * 60_000, `${Math.round((b.t - a.t) / 60_000)} min`);
+        await page.mouse.up();
+        await page.screenshot({ path: path.join(OUT, 'mysky-sydney.png') });
+        check('mysky: Sydney: no console errors', errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+    {   // the Menu: the location is asked only when tapped; denied keeps the default; below-the-horizon rows; the notes
+        const { ctx, page, errors } = await open(`intro=0&cap=1&frame=mysky&t=${NIGHT}`);
+        await page.evaluate(() => { const g = navigator.geolocation, real = g.getCurrentPosition.bind(g); window.__asked = 0; g.getCurrentPosition = (...a) => { window.__asked++; return real(...a); }; });
+        await inSky(page); await wait(page, 700);
+        await page.locator('[data-sky="menu-button"]').click();
+        await wait(page, 1200);
+        check('mysky: the location is not asked for until the Menu row is tapped', (await page.evaluate(() => window.__asked)) === 0);
+        const menu = await page.locator('#sky-menu').innerText();
+        const b = await bodies(page);
+        const rows = await page.locator('[data-wanderer]').evaluateAll((els) => els.map((e) => ({ n: e.getAttribute('data-wanderer'), text: e.textContent ?? '' })));
+        const bad = rows.filter((r) => /below the horizon/.test(r.text) !== (b.planets.find((p) => p.n === r.n).alt <= 0) || (/below the horizon/.test(r.text) && !/rises in|does not rise/.test(r.text)));
+        check('mysky: a planet under the horizon says so, with when it rises; one above says morning or evening', rows.length === 5 && bad.length === 0, rows.map((r) => `${r.n}: ${r.text.match(/below the horizon · [a-z0-9 ]+|(evening|morning) sky/i)?.[0]}`).join('; '));
+        check('mysky: the Menu says the Mirrored setting does not apply, and lists Shift with the arrows', menu.includes('Not used in My Sky') && menu.includes('look around'));
+        await page.locator('[data-sky="locate"]').click();
+        await wait(page, 1500);
+        const after = await bodies(page);
+        check('mysky: location denied: said quietly, and the pin stays in Paris', (await page.evaluate(() => window.__asked)) === 1 && (await page.locator('#sky-menu').innerText()).includes('Location not shared') && after.lat === PARIS.lat && after.lon === PARIS.lon && (await noteText(page)).includes('from Paris'), `${after.lat}, ${after.lon}`);
+        check('mysky: menu: no console errors', errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+    {   // location allowed: used, and not stored
+        const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, geolocation: { latitude: SYDNEY.lat, longitude: SYDNEY.lon }, permissions: ['geolocation'] });
+        const page = await ctx.newPage();
+        const errors = [];
+        page.on('pageerror', (e) => errors.push(e.message));
+        await page.goto(`${BASE}/?gl=1&intro=0&cap=1&tour=0&frame=mysky&t=${NIGHT}`, { waitUntil: 'load' });
+        await page.waitForSelector('canvas[data-gl-ready="1"]', { timeout: 60000 });
+        await inSky(page); await wait(page, 700);
+        await page.locator('[data-sky="menu-button"]').click();
+        await page.locator('[data-sky="locate"]').click();
+        await wait(page, 1500);
+        const a = await bodies(page);
+        const stored = await page.evaluate(() => JSON.stringify(Object.entries(localStorage)) + JSON.stringify(Object.entries(sessionStorage)));
+        check('mysky: location allowed: the sky is from there ("your location", facing north), and no coordinates are stored', a.lat === SYDNEY.lat && a.look.az === 0 && (await noteText(page)).startsWith('Looking north from your location') && !/33\.8|151\.2/.test(stored), `${a.lat}, ${a.lon}; ${await noteText(page)}`);
+        await bodiesMatch(page, SYDNEY, 'after using the location');
+        check('mysky: location: no page errors', errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+    {   // reduced motion: the view switches at once
+        const { ctx, page, errors } = await open('intro=0&cap=1', { reduced: true });
+        await wait(page, 1200);
+        await chip(page, 'MY SKY').click();
+        await wait(page, 250);
+        const a = await bodies(page);
+        check('mysky: reduced motion: it is there at once', a.view === 'mysky' && a.mix === 1, `mix ${a.mix}`);
+        await chip(page, 'FLOAT').click();
+        await wait(page, 250);
+        check('mysky: reduced motion: and back at once', (await bodies(page)).view === undefined);
+        check('mysky: reduced motion: no console errors', errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+    {   // the auto tour never goes there, and does not take you away from it
+        const { ctx, page } = await open('intro=0&tour=1&tourMs=1000,1000');
+        const seen = await watchFrames(page, 6000);
+        check('mysky: the auto tour keeps to Float, Stand and Dial', seen.length >= 4 && seen.every((s) => s.frame !== 'my sky'), seen.map((s) => s.frame).join(' > '));
+        await chip(page, 'MY SKY').click();
+        const kept = await watchFrames(page, 4000);
+        check('mysky: and stays out while you are in My Sky', kept.every((s) => s.frame === 'my sky') || (kept.length === 2 && kept[1].frame === 'my sky'), kept.map((s) => s.frame).join(' > '));
+        await ctx.close();
+    }
+    {   // a phone: four chips on one row, each on one line
+        const { ctx, page, errors } = await open(`intro=0&cap=1&t=${NIGHT}`, { w: 320, h: 568, dpr: 2 });
+        await wait(page, 1200);
+        await chip(page, 'MY SKY').click();
+        await inSky(page); await wait(page, 700);
+        const boxes = await page.locator('[data-sky="frames"] button').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { x0: r.left, x1: r.right, y0: r.top, h: r.height }; }));
+        check('mysky: 320 px: four chips in one row on screen, none wrapped', boxes.length === 4 && boxes.every((r) => r.x0 >= 0 && r.x1 <= 320 && r.h <= 36 && Math.abs(r.y0 - boxes[0].y0) < 1), boxes.map((r) => `${Math.round(r.x0)}-${Math.round(r.x1)}`).join(' '));
+        await page.screenshot({ path: path.join(OUT, 'mysky-320.png') });
+        check('mysky: phone: no console errors', errors.length === 0, errors.join(' | '));
         await ctx.close();
     }
 }
