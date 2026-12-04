@@ -3,9 +3,9 @@
 import { memo, useEffect, useRef } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 
-import { SlotCounter } from '../../components/common/SlotCounter';
 import { SYMBOLS } from './model';
 import type { SymbolKey } from './model';
+import { Rolling } from './Rolling';
 import { FOCUS } from './style';
 
 const SEPARATOR_AFTER: Partial<Record<SymbolKey, string>> = { aeon: '::', epoch: '.', alpha: '.', lambda: '|' };
@@ -41,9 +41,9 @@ export const CoordinateLine = memo(function CoordinateLine({ aeon, epoch, alpha,
     const value: Record<SymbolKey, ReactNode> = {
         aeon,
         epoch,
-        alpha: alpha === 'NULL' ? <span className="text-[#f0958a]">NULL</span> : <SlotCounter value={alpha} />,
-        lambda: <SlotCounter value={lambda} />,
-        rho: <><SlotCounter value={rho} /><span className="text-night-dim">°</span></>,
+        alpha: alpha === 'NULL' ? <span className="text-[#f0958a]">NULL</span> : <Rolling value={alpha} />,
+        lambda: <Rolling value={lambda} />,
+        rho: <><Rolling value={rho} /><span className="text-night-dim">°</span></>,
     };
     const spoken: Record<SymbolKey, string> = { aeon, epoch, alpha, lambda, rho: `${rho}°` };
     const live: Record<SymbolKey, string> = {

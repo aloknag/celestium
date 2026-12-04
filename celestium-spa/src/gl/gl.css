@@ -18,3 +18,10 @@
 .gl-root #sky-menu [aria-current='page'] {
     @apply text-night-sun;
 }
+
+/* The coordinate line's rolling digits (instrument/Rolling.tsx): a transform only, so the compositor runs it. */
+.gl-root .digit { display: block; position: relative; }
+.gl-root .digit[data-prev] { animation: digit-roll 0.22s ease-out; }
+.gl-root .digit[data-prev]::before { content: attr(data-prev); position: absolute; left: 0; right: 0; bottom: 100%; }
+@keyframes digit-roll { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .gl-root .digit[data-prev] { animation: none; } }
