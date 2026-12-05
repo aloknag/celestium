@@ -5,6 +5,8 @@ import { GPU_BY_DEFAULT } from './glDefault';
 export type Tier = 'lite' | 'standard' | 'cinematic';
 export type FrameMode = 'float' | 'stand' | 'dial' | 'mysky' | 'system';
 export type Handedness = 'physical' | 'mirror';
+export type WallpaperView = FrameMode | 'instrument';
+export const WALLPAPER_VIEWS: readonly WallpaperView[] = ['float', 'stand', 'dial', 'mysky', 'system', 'instrument'];
 
 export interface GlParams {
     enabled: boolean;                       // ?gl=1
@@ -25,6 +27,9 @@ export interface GlParams {
     tour: boolean | null;                   // ?tour=0|1: forces the auto tour off or on; null = the Menu setting decides
     tourMs: [number, number] | null;        // ?tourMs=idle,dwell: shorter tour times (milliseconds, at least 200) for tests and captures
     frameSet: boolean;                      // the URL chose a frame (?frame=float|stand|dial|mysky|system): that pins the view and turns the tour off
+    wallpaper: boolean;                     // ?wallpaper=1: no controls, no input, no ignition, real time, 30 fps, the views take turns
+    everyMs: number;                        // ?every= seconds each view stays, 10 to a day (default 60)
+    views: readonly WallpaperView[];        // ?views= the ones that take turns (default all)
 }
 
 // D4: Paris until M1 brings an approximate location.
@@ -45,13 +50,18 @@ const inRange = (v: number | null, lo: number, hi: number, fallback: number): nu
 const OFF: GlParams = {
     enabled: false, tier: null, frame: 'float', pitchDeg: null, lat: DEFAULT_LAT, lon: DEFAULT_LON,
     fixedMs: null, perf: false, intro: 'auto', grid: false, capture: false, standSide: 'auto', faint: true, hand: null, tour: null, tourMs: null, frameSet: false, pinned: false,
+    wallpaper: false, everyMs: 60_000, views: WALLPAPER_VIEWS,
 };
 
 // Where the GPU sky is off (without gl=1, or with gl=0 once it is the default), every other switch is ignored: the
-// Canvas 2D landing must not change for any URL.
+// Canvas 2D landing must not change for any URL. The one exception is wallpaper=1, which it honours by showing no controls.
 export function parseGlParams(search: string): GlParams {
     const q = new URLSearchParams(search);
-    if (GPU_BY_DEFAULT ? q.get('gl') === '0' : q.get('gl') !== '1') return OFF;
+    const wallpaper = q.get('wallpaper') === '1';
+    if (GPU_BY_DEFAULT ? q.get('gl') === '0' : q.get('gl') !== '1') return wallpaper ? { ...OFF, wallpaper } : OFF;
+    const every = num(q.get('every'));
+    const named = (q.get('views') ?? '').toLowerCase().split(',').map(v => v.trim());
+    const views = WALLPAPER_VIEWS.filter(v => named.includes(v));
     const pitch = num(q.get('pitch'));
     const t = q.get('t');
     let fixedMs: number | null = null;
@@ -71,17 +81,20 @@ export function parseGlParams(search: string): GlParams {
         lat: inRange(num(q.get('lat')), -90, 90, DEFAULT_LAT),
         lon: inRange(num(q.get('lon')), -180, 180, DEFAULT_LON),
         pinned: inRange(num(q.get('lat')), -90, 90, DEFAULT_LAT) !== DEFAULT_LAT || inRange(num(q.get('lon')), -180, 180, DEFAULT_LON) !== DEFAULT_LON,
-        fixedMs,
+        fixedMs: wallpaper ? null : fixedMs,
         perf: q.get('perf') === '1',
-        intro: intro === '1' ? 'always' : intro === '0' ? 'never' : 'auto',
+        intro: wallpaper || intro === '0' ? 'never' : intro === '1' ? 'always' : 'auto',
         grid: q.get('grid') === '1',
         capture: q.get('cap') === '1',
         faint: q.get('faint') !== '0',
         standSide: q.get('stand') === 'near' ? 'near' : q.get('stand') === 'far' ? 'far' : 'auto',
         hand: q.get('hand') === 'mirror' || q.get('hand') === 'physical' ? (q.get('hand') as Handedness) : null,
-        tour: q.get('tour') === '0' ? false : q.get('tour') === '1' ? true : null,
+        tour: wallpaper || q.get('tour') === '0' ? false : q.get('tour') === '1' ? true : null,
         tourMs: tourMs.length === 2 && tourMs.every(v => v >= 200) ? [tourMs[0], tourMs[1]] : null,
         frameSet: frame === 'float' || frame === 'stand' || frame === 'dial' || frame === 'mysky' || frame === 'system',
+        wallpaper,
+        everyMs: Math.min(86_400, Math.max(10, every ?? 60)) * 1000,
+        views: views.length ? views : WALLPAPER_VIEWS,
     };
 }
 
