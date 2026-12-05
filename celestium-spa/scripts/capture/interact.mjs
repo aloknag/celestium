@@ -1,8 +1,8 @@
 // Interaction checks for the GPU landing, driven through Edge with real pointer events, plus the frames for the
 // evidence sheets: scrub (8 frames while dragging the Earth, then the snap back), tilt (the Dial-to-Stand orbit),
 // the ignition (a frame every 350 ms), the frame chips, double-tap reset, the planets (Wave B: where they are, the Menu's
-// Wanderers, the highlight, YEAR, mirrored, keyboard, a phone), My Sky (Wave C), System (Wave D), reduced motion, and the Instrument (Wave E): its values and, over the sky, its dial.
-//   node scripts/capture/interact.mjs [--base http://localhost:5199] [--out ../docs/capture/t6] [--only ignition,scrub,tilt,frozen,menu,keys,tour,moon,credits,planets,title,mysky,system,reduced,instrument,stage]
+// Wanderers, the highlight, YEAR, mirrored, keyboard, a phone), My Sky (Wave C), System (Wave D), reduced motion, and the Instrument (Wave E): its values and, over the sky, its dial. Wallpaper mode (?wallpaper=1) last.
+//   node scripts/capture/interact.mjs [--base http://localhost:5199] [--out ../docs/capture/t6] [--only ignition,scrub,tilt,frozen,menu,keys,tour,moon,credits,planets,title,mysky,system,reduced,instrument,stage,wallpaper]
 // Prints PASS / FAIL per check and exits 1 if any failed. Stills go to the out folder (gitignored).
 import { chromium } from 'playwright-core';
 import * as Astronomy from 'astronomy-engine';
@@ -1655,6 +1655,144 @@ if (want('stage')) {
         check(`stage ${w}x${h}: all four sections in view, they scroll under a dial that stays`, heads.length === 4 && heads.every(Boolean) && tide && Math.abs(box.y - boxAfter.y) < 0.5, `${heads} tide ${tide} dial moved ${(boxAfter.y - box.y).toFixed(1)}`);
         await page.screenshot({ path: path.join(OUT, `stage-${w}x${h}.png`) });
         check(`stage ${w}x${h}: no console errors`, errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+}
+
+// ---- wallpaper mode (?wallpaper=1) ------------------------------------------------------------------------------------
+// Nothing to click and nothing that input can do; every view takes a turn; 30 fps; reduced motion switches at once; the
+// 2D sky (no WebGL2, or ?gl=0) holds still without controls; and without the flag nothing changes. Stills for each screen
+// are overlap.mjs --wallpaper's; the soak (days) is scripts/perf/soak.mjs.
+if (want('wallpaper')) {
+    const controls = (page) => page.evaluate(() => [...document.querySelectorAll('button, a[href], input, select')]
+        .filter((e) => !e.hasAttribute('data-symbol') && getComputedStyle(e).visibility !== 'hidden' && e.getBoundingClientRect().width > 0)
+        .map((e) => e.textContent.trim().slice(0, 20) || e.tagName));
+    const viewNow = (page) => page.evaluate(() => (location.pathname === '/cosmos' ? 'instrument'
+        : JSON.parse(document.querySelector('canvas[data-sky="gl"]')?.getAttribute('data-gl-bodies') ?? '{}').frame ?? 'loading'));
+    const requestsOf = (page) => { const urls = []; page.on('request', (r) => urls.push(r.url())); return urls; };
+
+    {   // without the flag nothing changes: the controls, the full frame rate, no wallpaper code
+        const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+        const page = await ctx.newPage();
+        const urls = requestsOf(page);
+        await page.goto(`${BASE}/?perf=1&tour=0&intro=0`, { waitUntil: 'load' });
+        await page.waitForSelector('canvas[data-gl-ready="1"]', { timeout: 60000 });
+        await wait(page, 6000);
+        const has = await page.evaluate(() => ({
+            menu: !!document.querySelector('[data-sky="menu-button"]'), chips: !!document.querySelector('[data-sky="frames"]'), controls: !!document.querySelector('[data-sky="controls"]'),
+            inert: document.querySelector('#root > div').hasAttribute('inert'), transform: document.querySelector('#root > div').style.transform,
+            viewport: document.querySelector('meta[name="viewport"]').content, manifest: document.querySelector('link[rel="manifest"]').getAttribute('href'),
+            fps: window.__celestium.perf().fps,
+        }));
+        check('wallpaper off: the Menu, the view chips and the rhythm controls are there; the page is neither inert nor scaled', has.menu && has.chips && has.controls && !has.inert && has.transform === '', JSON.stringify(has));
+        check('wallpaper off: the full frame rate (no 30 fps cap)', has.fps > 40, `${has.fps.toFixed(1)} fps`);
+        check('wallpaper off: the viewport and manifest are the page\'s own, and no wallpaper code is asked for', !has.viewport.includes('viewport-fit') && has.manifest === '/manifest.webmanifest' && !urls.some((u) => /wallpaper/i.test(u)), `${has.viewport} | ${has.manifest}`);
+        await ctx.close();
+    }
+
+    {   // the wallpaper: no controls, no input, every view in turn, 30 fps
+        const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+        const page = await ctx.newPage();
+        const errors = [];
+        page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+        page.on('pageerror', (e) => errors.push(e.message));
+        const started = Date.now();
+        await page.goto(`${BASE}/?wallpaper=1&every=10&perf=1`, { waitUntil: 'load' });
+        await page.waitForSelector('canvas[data-gl-ready="1"]', { timeout: 60000 });
+        const title = await maxTitle(page, 1500);
+        check('wallpaper: no ignition (the title card never shows)', title === 0, `max opacity ${title}`);
+        const first = await viewNow(page);
+        const found = await controls(page);
+        check('wallpaper: nothing to click but the perf box this check asks for (?perf=1); the page is inert', found.join() === 'copy JSON' && await page.evaluate(() => document.querySelector('#root > div').hasAttribute('inert')), found.join(', '));
+
+        // input: the pointer moves, drags, wheels and clicks all over; the keys of the sky page are pressed
+        await page.mouse.move(640, 400);
+        await page.mouse.down(); await page.mouse.move(860, 400, { steps: 8 }); await page.mouse.up();
+        await page.mouse.wheel(0, 600);
+        await page.mouse.click(640, 400); await page.mouse.dblclick(640, 400); await page.mouse.click(1230, 40);
+        for (const key of ['ArrowRight', 'ArrowRight', 'ArrowLeft', ' ', 'n', 'm', 'Tab', 'Shift+Tab', 'Escape', 'Enter', 'ArrowDown']) await page.keyboard.press(key);
+        await page.keyboard.down('ArrowRight'); await wait(page, 700); await page.keyboard.up('ArrowRight');
+        await wait(page, 600);
+        const after = await page.evaluate(() => ({
+            t: JSON.parse(document.querySelector('canvas[data-sky="gl"]').getAttribute('data-gl-bodies')).t, now: Date.now(),
+            menu: !!document.getElementById('sky-menu'), focus: document.activeElement?.tagName, status: document.querySelector('[data-sky="wordmark"] span')?.textContent ?? 'none (the Instrument)',
+        }));
+        check('wallpaper: input does nothing: the sky shows now, no menu, nothing focused', Math.abs(after.t - after.now) < 5000 && !after.menu && after.focus === 'BODY' && after.status === (first === 'instrument' ? 'none (the Instrument)' : 'Live sky'), JSON.stringify(after));
+        check('wallpaper: and the view has not changed', (await viewNow(page)) === first, `${first} then ${await viewNow(page)}`);
+        await page.evaluate(() => window.__celestium.reset());             // a fresh window: not the start-up frames
+        await wait(page, 3000);
+        const perf = await page.evaluate(() => window.__celestium.perf());
+        check('wallpaper: 30 frames a second at full resolution, the watchdog quiet', perf.fps > 27 && perf.fps < 31 && Math.abs(perf.p50 - 33.3) < 3 && perf.scale === 1 && !perf.fallback, `${perf.fps.toFixed(1)} fps, p50 ${perf.p50.toFixed(1)} ms, scale ${perf.scale}`);
+
+        // the turns: keep moving the mouse while watching, so nothing about it can stop them
+        const seq = [first];
+        let queries = true;
+        for (let i = 0; i < 150 && seq.length < 8; i++) {
+            await wait(page, 500);
+            if (i % 4 === 0) await page.mouse.move(200 + (i % 8) * 100, 300);
+            const v = await viewNow(page);
+            if (v !== 'loading' && v !== seq.at(-1)) {
+                seq.push(v);
+                queries &&= await page.evaluate(() => /(^|[?&])wallpaper=1(&|$)/.test(location.search));
+                if (v === 'instrument') {
+                    await wait(page, 2500);
+                    const c = await controls(page);
+                    check('wallpaper: on the Instrument too, nothing to click: no Menu, mode switch or links', c.join() === 'copy JSON', c.join(', '));
+                    check('wallpaper: and the credit line stands in for the Menu\'s credits', /ESO\/S\. Brunier/.test(await page.locator('[data-instrument] [data-sky="credit"]').textContent()));
+                }
+            }
+        }
+        const round = seq.slice(0, 6);
+        check('wallpaper: one view every 10 s, all six in the first round', new Set(round).size === 6, seq.join(' > '));
+        check('wallpaper: never the same view twice running', seq.every((v, i) => i === 0 || v !== seq[i - 1]), seq.join(' > '));
+        check('wallpaper: every switch keeps ?wallpaper=1, and replaces the history entry', queries && await page.evaluate(() => history.length) <= 2, `history ${await page.evaluate(() => history.length)}`);
+        check('wallpaper: the first move comes about 10 s after the sky is up', seq.length > 1 && Date.now() - started < 120000, `${seq.length} views`);
+        check('wallpaper: no console errors', errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+
+    {   // reduced motion: a switch is a cut
+        const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+        const page = await ctx.newPage();
+        await page.goto(`${BASE}/?wallpaper=1&every=10&views=float,system&cap=1`, { waitUntil: 'load' });
+        await page.waitForSelector('canvas[data-gl-ready="1"]', { timeout: 60000 });
+        const start = await viewNow(page);
+        const moves = [];
+        for (let i = 0; i < 150; i++) {
+            const b = JSON.parse(await page.locator('canvas[data-sky="gl"]').getAttribute('data-gl-bodies'));
+            if (b.frame !== start || moves.length) moves.push(b.view === 'system' ? b.m : 0);
+            if (moves.length >= 8) break;
+            await wait(page, 100);
+        }
+        check('wallpaper, reduced motion: the switch is there at once (no move part way)', moves.length > 0 && moves.every((m) => m === 0 || m === 1), `${start}: ${moves.join(' ')}`);
+        await ctx.close();
+    }
+
+    {   // the pin: Paris, or ?lat= ?lon=, My Sky included
+        const { ctx, page } = await open('wallpaper=1&views=mysky&lat=-33.87&lon=151.21');
+        await wait(page, 2000);
+        const b = await bodies(page), note = await page.locator('[data-sky="mysky-note"]').textContent();
+        check('wallpaper: ?lat= and ?lon= place My Sky, and its words say so', b.lat === -33.87 && b.lon === 151.21 && /from your pin/.test(note), `${b.lat}, ${b.lon}: ${note}`);
+        await ctx.close();
+    }
+
+    for (const [name, query, script] of [['no WebGL2', 'wallpaper=1&every=10', true], ['?gl=0', 'gl=0&wallpaper=1&every=10', false]]) {   // the 2D sky: one view, no controls
+        const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+        const page = await ctx.newPage();
+        const urls = requestsOf(page);
+        const errors = [];
+        page.on('pageerror', (e) => errors.push(e.message));
+        if (script) await page.addInitScript(() => {
+            const real = HTMLCanvasElement.prototype.getContext;
+            HTMLCanvasElement.prototype.getContext = function (type, ...rest) { return /webgl/.test(type) ? null : real.call(this, type, ...rest); };
+        });
+        await page.goto(`${BASE}/?${query}`, { waitUntil: 'load' });
+        await wait(page, 3000);
+        const path0 = await page.evaluate(() => location.pathname);
+        await wait(page, 11000);
+        const c = await controls(page);
+        check(`wallpaper, ${name}: no controls, and the one view stays`, c.length === 0 && (await page.evaluate(() => location.pathname)) === path0 && errors.length === 0, `${path0}; ${c.join(', ')} ${errors.join(' | ')}`);
+        if (!script) check('wallpaper, ?gl=0: no GPU pictures or stars', !urls.some((u) => /\/tex\/|\.bin$/.test(u)), urls.filter((u) => /\/tex\/|\.bin$/.test(u)).join(' '));
         await ctx.close();
     }
 }
