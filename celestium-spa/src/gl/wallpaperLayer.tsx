@@ -39,6 +39,25 @@ function useWallpaperPage(): void {
     }, []);
 }
 
+// A wallpaper runs for days: every few hours it asks its service worker for a newer version. One found this long after
+// the load takes over and reloads the page (registerSW in main.tsx); the address is kept, so it comes back a wallpaper.
+// registerSW hears of no more versions after one that failed to install (workbox-window stops listening), so a takeover
+// reloads from here too; not the first one, which only starts to control a first visit. Without a service worker (plain
+// http, some webviews) nothing is checked.
+const CHECK_MS = 3 * 60 * 60_000;
+
+function useStayCurrent(): void {
+    useEffect(() => {
+        const sw = navigator.serviceWorker;
+        if (!sw) return;
+        let controlled = sw.controller !== null;
+        const takeover = () => { if (controlled) window.location.reload(); controlled = true; };
+        sw.addEventListener('controllerchange', takeover);
+        const timer = setInterval(() => { sw.getRegistration().then(r => r?.update()).catch(() => undefined); }, CHECK_MS);   // offline: next time
+        return () => { clearInterval(timer); sw.removeEventListener('controllerchange', takeover); };
+    }, []);
+}
+
 export function Wallpaper({ scene, snapshot, onScreen }: { scene: SceneLink; snapshot: SkySnapshot | null; onScreen: (screen: WallpaperScreenInfo) => void }): ReactElement | null {
     const [{ enabled, everyMs, views, safe }] = useState(() => parseGlParams(window.location.search));
     const [view, setView] = useState(() => currentView(views));
@@ -46,6 +65,7 @@ export function Wallpaper({ scene, snapshot, onScreen }: { scene: SceneLink; sna
     const navigate = useNavigate();
     const { gl, up } = scene;
     useWallpaperPage();
+    useStayCurrent();
 
     // The Instrument (in its own chunk) lays itself out by the screen too.
     const screen = useWallpaperScreen(safe);
