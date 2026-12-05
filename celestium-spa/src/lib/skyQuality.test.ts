@@ -159,6 +159,42 @@ describe('dynamic resolution scaling', () => {
     });
 });
 
+describe('a capped page (the 30 fps wallpaper) is not slow at its cap', () => {
+    const CAP = 1000 / 30;
+    // a machine with time to spare: the GPU works 4 ms of each frame, JavaScript 3
+    const capped = (p50Ms: number): DrsSample => ({ p50Ms, cpuP50Ms: 3, gpuP50Ms: 4 });
+    const run = (s: DrsState, p50: number, evals: number, capMs = CAP): DrsState => {
+        for (let i = 0; i < evals; i++) s = stepDrs(s, capped(p50), 500, capMs);
+        return s;
+    };
+
+    it('keeps the full resolution on frames at the cap, or a quarter over it (40 ms on a 75 Hz screen)', () => {
+        expect(run(initialDrs(), CAP, 100).scale).toBe(1);
+        expect(run(initialDrs(), 40, 100).scale).toBe(1);
+    });
+
+    it('would blur those same frames if it did not know about the cap', () => {
+        expect(run(initialDrs(), CAP, 100, 0).scale).toBe(DRS_CFG.min);
+    });
+
+    it('still lowers the pixels when frames miss the cap, and creeps back once they are on time again', () => {
+        const slow = run(initialDrs(), 50, 4);
+        expect(slow.scale).toBeLessThan(1);
+        expect(run(slow, CAP, 100).scale).toBe(1);
+    });
+
+    it('never trips the watchdog at the cap, and still does when the page cannot keep 20 fps', () => {
+        const watch = (ms: number, seconds: number) => {
+            let w = initialWatchdog();
+            for (let t = 0; t < seconds * 1000; t += ms) w = stepWatchdog(w, ms);
+            return w;
+        };
+        expect(watch(CAP, 120).tripped).toBe(false);
+        expect(watch(40, 120).tripped).toBe(false);
+        expect(watch(1000 / 15, 8).tripped).toBe(true);
+    });
+});
+
 describe('FPS watchdog (sustained < 20 fps for 5 s ⇒ fall back)', () => {
     const feed = (s: WatchdogState, frameMs: number, totalMs: number): WatchdogState => {
         for (let t = 0; t < totalMs; t += frameMs) s = stepWatchdog(s, frameMs);

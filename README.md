@@ -40,6 +40,27 @@ Every picture and star list is served by the app itself. Credits are in the menu
 
 ---
 
+## 🖼️ As a Wallpaper
+
+Add `?wallpaper=1` to the address: `https://celestium-phi.vercel.app/?wallpaper=1`. No buttons or hints, and input does nothing. Every minute another view takes its turn (Float, Stand, Dial, My Sky, System and the instrument, in random order, each once a round), in real time, at most 30 frames a second. It fits the screen: type grows with large monitors; phones and short or narrow screens show only what reads at a glance (the clock and the sentence, or the coordinate line); words keep clear of the taskbar, the menu bar, the Dock and a phone's notch. With no menu, a small line credits the pictures.
+
+| Add | To |
+| :--- | :--- |
+| `every=30` | give each view 30 seconds (at least 10; default 60) |
+| `views=float,system` | show only these: `float`, `stand`, `dial`, `mysky`, `system`, `instrument` |
+| `lat=51.5&lon=-0.1` | stand at your place (default Paris; it never asks) |
+| `safe=0,0,60,0` | keep your own margins, px: top, right, bottom, left (for desktop icons, say) |
+| `q=standard` or `q=lite` | use less of the GPU |
+
+* **Windows:** [Lively Wallpaper](https://github.com/rocksdanister/lively). Add the address as a web page wallpaper (the + button); in Settings → Performance, pause it when an app is full screen and on battery.
+* **Mac:** [Plash](https://sindresorhus.com/plash). Set the address as its website and have it deactivate on battery.
+* **iPhone and iPad:** there are no live web wallpapers. Open the address in Safari, Share → Add to Home Screen, and open it from the home screen to run it full screen. To keep it lit, keep it plugged in and set Auto-Lock to Never.
+* **Android:** the same: a web page cannot be the wallpaper. Chrome's menu → Add to Home screen, open it from there, and keep the screen on while it is plugged in.
+
+Left running for days, it keeps itself current: every 3 hours it looks for a new version of Celestium and reloads into it, still a wallpaper (where service workers are unavailable, it gets the new version when it next reloads). If the computer is too busy to draw it smoothly (a game, a video call), it shows the plainer 2D sky and tries the full one again after 5 minutes, then at doubling intervals up to an hour.
+
+---
+
 ## 📐 The Universal Syntax
 Celestium displays time using a precise coordinate vector:
 

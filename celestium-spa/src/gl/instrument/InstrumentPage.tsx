@@ -8,6 +8,7 @@ import { Link, useLocation } from 'react-router-dom';
 
 import { useCelestium } from '../../hooks/useCelestium';
 import { useConstellation } from '../../hooks/useConstellation';
+import { parseGlParams } from '../../lib/glParams';
 import { skyAt } from '../../lib/sky';
 import type { SceneLink } from '../../pages/Landing';
 import { useStore } from '../../store/store';
@@ -55,7 +56,12 @@ export function InstrumentPage({ scene }: { scene: SceneLink }): ReactElement {
     const sunLon = useTrueSun();
     const wide = useMedia(WIDE);
     const landscape = useMedia(SIDE);
-    const layout = wide ? 'wide' : landscape ? 'side' : 'tall';
+    // The wallpaper (?wallpaper=1): no controls, links or hints (gl.css), its own margins, and nothing that needs a tap:
+    // on a phone, or a short screen too narrow for three columns, only the coordinate line over the dial; on a tablet held
+    // upright the panels open under it.
+    const [{ wallpaper }] = useState(() => parseGlParams(window.location.search));
+    const screen = scene.wallpaper;
+    const layout = screen ? (screen.compact || (!wide && landscape) ? 'glance' : wide ? 'wide' : 'grid') : wide ? 'wide' : landscape ? 'side' : 'tall';
     const reduced = useReducedMotion() ?? false;
     const [focus, setFocus] = useState<SymbolKey | null>(null);
     const { search } = useLocation();
@@ -76,7 +82,7 @@ export function InstrumentPage({ scene }: { scene: SceneLink }): ReactElement {
     }, []);
 
     const credits = useMemo(() => (scene.up ? <Suspense fallback={null}><GlCredits /></Suspense> : undefined), [scene.up]);
-    const section = { wide, reduced };
+    const section = { wide: wide || wallpaper, reduced };
 
     // The flat dial gives way to the sky once the sky is up, and comes back if it fails. Arriving from the sky, it is not
     // even mounted until then (that mount is part of the tap's answer).
@@ -121,6 +127,10 @@ export function InstrumentPage({ scene }: { scene: SceneLink }): ReactElement {
             <Link to={`/help${search}`} className={LINK}>The manifesto</Link>
         </p>
     );
+    // A wallpaper has no Menu to hold the credits of the pictures behind it.
+    const creditLine = screen && scene.up ? (
+        <p data-clear data-sky="credit" className="m-0 shrink-0 py-2 text-center font-sky-mono text-[9px] leading-[12px] text-night-dim opacity-70">{screen.credit}</p>
+    ) : null;
     const sections = (
         <>
             {sectorPanel}
@@ -133,9 +143,9 @@ export function InstrumentPage({ scene }: { scene: SceneLink }): ReactElement {
 
     return (
         <div className="gl-root">
-            <div ref={page} data-instrument data-layout={layout} data-sky-up={scene.up ? 1 : 0} className="absolute inset-0 z-10 overflow-hidden">
+            <div ref={page} data-instrument data-layout={layout} data-sky-up={scene.up ? 1 : 0} data-wallpaper={wallpaper || undefined} className="absolute inset-0 z-10 overflow-hidden" style={screen?.insets}>
                 <div className={`mx-auto flex h-full max-w-[1500px] flex-col ${wide ? 'px-7' : 'px-4'}`}>
-                    <Chrome extra={credits} />
+                    {layout !== 'glance' && <Chrome extra={credits} />}
 
                     <div data-clear className={`relative z-20 shrink-0 ${wide ? '-mt-6' : 'mt-3'}`}>
                         <CoordinateLine
@@ -169,7 +179,20 @@ export function InstrumentPage({ scene }: { scene: SceneLink }): ReactElement {
                                     {moonPanel}
                                 </div>
                             </div>
-                            {manifesto}
+                            {wallpaper ? creditLine : manifesto}
+                        </>
+                    ) : layout === 'glance' || layout === 'grid' ? (
+                        <>
+                            <div ref={dialBox} data-stage className="mt-2 min-h-0 w-full flex-1">{dial}</div>
+                            {layout === 'grid' && (
+                                <div data-clear className="mx-auto grid w-full max-w-[720px] shrink-0 grid-cols-2 items-start gap-x-8 gap-y-4 pt-2">
+                                    {sectorPanel}
+                                    {observerPanel}
+                                    {eventPanel}
+                                    {moonPanel}
+                                </div>
+                            )}
+                            {creditLine}
                         </>
                     ) : layout === 'side' ? (
                         <div className="flex min-h-0 flex-1 gap-4 py-2">

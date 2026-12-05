@@ -77,16 +77,20 @@ const round2 = (x: number) => Math.round(x * 100) / 100;
 
 export const initialDrs = (): DrsState => ({ scale: DRS_CFG.max, sinceChangeMs: DRS_CFG.upCooldownMs });
 
-// Call once per evaluation window with the window's numbers and its length.
-export function stepDrs(s: DrsState, sample: DrsSample, dtMs: number): DrsState {
+// Call once per evaluation window with the window's numbers and its length. capMs is the page's own frame cap, 0 for
+// none: the 30 fps wallpaper's frames are on time at its cap, or up to a quarter over it (they are the display's frames:
+// 40 ms on a 75 Hz screen), so only later ones are late, and any on-time one lets the resolution creep back.
+export function stepDrs(s: DrsState, sample: DrsSample, dtMs: number, capMs = 0): DrsState {
     const c = DRS_CFG;
     const since = s.sinceChangeMs + dtMs;
     const bound = boundBy(sample);
-    if (sample.p50Ms > c.targetMs && bound === 'gpu' && s.scale > c.min && since >= c.downCooldownMs) {
+    const lateMs = capMs > 0 ? capMs * 1.25 : c.targetMs;
+    const onTimeMs = capMs > 0 ? lateMs : c.targetMs * 0.95;
+    if (sample.p50Ms > lateMs && bound === 'gpu' && s.scale > c.min && since >= c.downCooldownMs) {
         return { scale: Math.max(c.min, round2(s.scale - c.down)), sinceChangeMs: 0 };
     }
     // creeping back up: when frames are comfortably fast, or when the pixels were never the problem (the CPU is)
-    if ((sample.p50Ms <= c.targetMs * 0.95 || bound === 'cpu') && s.scale < c.max && since >= c.upCooldownMs) {
+    if ((sample.p50Ms <= onTimeMs || bound === 'cpu') && s.scale < c.max && since >= c.upCooldownMs) {
         return { scale: Math.min(c.max, round2(s.scale + c.up)), sinceChangeMs: 0 };
     }
     return { scale: s.scale, sinceChangeMs: since };

@@ -109,6 +109,7 @@ export class Labels {
     private pSettled: { placed: object; strong: Rect[]; info: LabelInfo[] } | null = null;   // the last update, when every fade had arrived: nothing to do while it holds
     private note: HTMLDivElement | null = null;
     private noteShown = '';
+    private noteAt: Rect | null = null;
 
     // labels are positioned on the unit ring (sectorLabels(1, 0)); update() scales them to the real one.
     constructor(host: HTMLElement, labels: SectorLabel[]) {
@@ -165,6 +166,17 @@ export class Labels {
         this.title.style.transform = `translateY(calc(-50% + ${((1 - v) * 10).toFixed(1)}px))`;
     }
 
+    // The wallpaper's line of words goes where its layout puts it; the sky page's sits above the chips (gl.css).
+    placeNote(rect: Rect | null): void {
+        this.noteAt = rect;
+        this.styleNote();
+    }
+
+    private styleNote(): void {
+        const r = this.noteAt, s = this.note?.style;
+        if (s && r) { s.left = `${r.x0}px`; s.top = `${r.y0}px`; s.bottom = 'auto'; s.width = `${r.x1 - r.x0}px`; s.transform = 'none'; s.textAlign = 'left'; }
+    }
+
     // My Sky's line of words (null: none), outside the aria-hidden names so it is read out.
     setNote(text: string | null, opacity = 1): void {
         const key = text === null ? '' : `${opacity.toFixed(2)}|${text}`;
@@ -175,6 +187,7 @@ export class Labels {
             this.note.className = 'sky-note';                    // styled in gl.css
             this.note.dataset.sky = 'mysky-note';
             this.wrap.appendChild(this.note);
+            this.styleNote();
         }
         this.note.textContent = text ?? '';
         this.note.style.display = text === null ? 'none' : '';

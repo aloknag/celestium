@@ -98,7 +98,7 @@ export const ObserverPanel = memo(function ObserverPanel({
     const input = `mt-1 w-full rounded-md border border-[rgba(190,205,255,0.25)] bg-transparent px-2 py-1.5 font-sky-mono text-[16px] text-night-text ${FOCUS}`;
     return (
         <Section name="Observer" summary={MODES.find(m => m.mode === mode)!.text} delay={0.4} {...section}>
-            <div role="group" aria-label="Time" className="inline-flex rounded-full border border-[rgba(190,205,255,0.18)] p-0.5">
+            <div role="group" aria-label="Time" data-control="gone" className="inline-flex rounded-full border border-[rgba(190,205,255,0.18)] p-0.5">
                 {MODES.map(m => (
                     <button
                         key={m.mode}
@@ -172,7 +172,7 @@ export const EventPanel = memo(function EventPanel({ latitude, longitude, ...sec
             ) : (
                 <p className="m-0 text-[14px] text-night-dim">Finding the next event</p>
             )}
-            {latitude === null && <p className="m-0 mt-2 text-[13px] leading-[1.55] text-night-dim">Eclipses are included once a location is set.</p>}
+            {latitude === null && <p data-control="gone" className="m-0 mt-2 text-[13px] leading-[1.55] text-night-dim">Eclipses are included once a location is set.</p>}
         </Section>
     );
 });

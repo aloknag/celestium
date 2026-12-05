@@ -53,8 +53,11 @@ export class PerfMonitor {
     renderW = 0;
     renderH = 0;
 
-    constructor(facts: PerfFacts) {
+    private readonly capMs: number;   // the page's own frame cap (the wallpaper's 30 fps), 0 for none
+
+    constructor(facts: PerfFacts, capMs = 0) {
         this.facts = facts;
+        this.capMs = capMs;
     }
 
     // The scene is ready: the resolution controller and the watchdog start judging after a short grace period.
@@ -76,7 +79,7 @@ export class PerfMonitor {
         this.sinceEval += dtMs;
         if (this.sinceEval >= EVAL_MS) {
             const before = this.drs.scale;
-            this.drs = stepDrs(this.drs, this.sample(), this.sinceEval);
+            this.drs = stepDrs(this.drs, this.sample(), this.sinceEval, this.capMs);
             this.sinceEval = 0;
             if (this.drs.scale !== before) { this.scale = this.drs.scale; return { scale: this.drs.scale }; }
         }

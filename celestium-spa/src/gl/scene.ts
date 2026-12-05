@@ -97,6 +97,7 @@ export class Scene {
     private readonly planetTint = new Float32Array(20);
     private readonly planetShape = new Float32Array(20);
     private planetShown: PlanetDraw[] | null = null;          // whose values the planets' uniforms hold
+    private readonly fixed: WebGLBuffer[] = [];                // the still buffers behind the ring's and the stars' arrays, for dispose()
     private atmosphere: Prog | null = null;                    // made the first time My Sky is drawn
     private hairs: { orbit: WebGLVertexArrayObject; extra: WebGLVertexArrayObject; orbitBuf: WebGLBuffer; extraBuf: WebGLBuffer; ones: WebGLBuffer; uploaded: number } | null = null;   // System's, made when first drawn
     private stageHairs: ReturnType<Scene['makeStageHairs']> | null = null;   // the Instrument's, made when first drawn
@@ -135,6 +136,7 @@ export class Scene {
         this.maskProbes = [0, 45, 90, 135, 180, 225, 270, 315, 0, 45, 90, 135].map((i, k) => (k < 8 ? i : ring.count - 180 + i));
         this.maskBuf = makeBuffer(gl, this.mask, gl.DYNAMIC_DRAW);
         const rb = makeBuffer(gl, ring.data);
+        this.fixed.push(rb);
         const S = 48;
         this.ringVao = makeVao(gl, [
             { buffer: rb, loc: 0, size: 3, stride: S, offset: 0, divisor: 1 },
@@ -160,6 +162,7 @@ export class Scene {
     setStars(data: ArrayBuffer, count: number): void {
         const gl = this.gl;
         const b = makeBuffer(gl, data);
+        this.fixed.push(b);
         this.starVao = makeVao(gl, [
             { buffer: b, loc: 0, size: 3, type: gl.SHORT, normalized: true, stride: 8, offset: 0 },
             { buffer: b, loc: 1, size: 2, type: gl.UNSIGNED_BYTE, normalized: true, stride: 8, offset: 6 },
@@ -171,6 +174,7 @@ export class Scene {
     setFaintStars(data: ArrayBuffer, count: number): void {
         const gl = this.gl;
         const b = makeBuffer(gl, data);
+        this.fixed.push(b);
         this.faintVao = makeVao(gl, [
             { buffer: b, loc: 0, size: 3, type: gl.SHORT, normalized: true, stride: 8, offset: 0 },
             { buffer: b, loc: 1, size: 2, type: gl.UNSIGNED_BYTE, normalized: true, stride: 8, offset: 6 },
@@ -614,6 +618,7 @@ export class Scene {
         if (this.bloomB) freeTarget(gl, this.bloomB);
         this.gpu.dispose();
         gl.deleteBuffer(this.maskBuf);
+        for (const b of this.fixed) gl.deleteBuffer(b);
         gl.deleteVertexArray(this.ringVao);
         if (this.starVao) gl.deleteVertexArray(this.starVao);
         if (this.faintVao) gl.deleteVertexArray(this.faintVao);

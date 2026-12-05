@@ -9,7 +9,7 @@ import { DEFAULT_PITCH_DEG, framingAt, framingSmooth, PITCH_DIAL_DEG, PITCH_MIN_
 import type { Framing } from '../lib/skyFraming';
 import { chooseFloatYaw } from '../lib/skyHeading';
 import type { Heading } from '../lib/skyHeading';
-import { distanceToRects, glareDim, mySkyNoteRect, overlayRects } from '../lib/skyOverlayModel';
+import { distanceToRects, glareDim, mySkyNoteRect, overlayRects, setWallpaperOverlay, wallpaperOverlay } from '../lib/skyOverlayModel';
 import type { Rect } from '../lib/skyOverlayModel';
 import { earthOrientation, eqjToScene, galacticToScene, geoToEarthFixed, moonState, MOON_EARTH_RATIO, sunDirection } from '../lib/skyGl';
 import type { EarthOrientation } from '../lib/skyGl';
@@ -60,6 +60,9 @@ import { SystemLayer } from './system';
 import type { Spot, SystemFrame } from './system';
 import type { MySkyFrame } from './mysky';
 import { PerfMonitor } from './perf';
+import { WALLPAPER_FRAME_MS } from '../lib/skyPacer';
+import { budgetRatio } from '../lib/wallpaperStage';
+import type { WallpaperKit } from '../lib/wallpaperKit';
 import { PlanetLayer } from './planets';
 import { Scene } from './scene';
 import type { SceneState } from './scene';
@@ -68,8 +71,9 @@ export interface GlOptions {
     canvas: HTMLCanvasElement;
     host: HTMLElement;                       // parent for the DOM labels and scrims
     params: GlParams;
-    onFallback: (reason: string) => void;    // the page should go back to Canvas 2D, for good
+    onFallback: (reason: string, slow?: boolean) => void;   // the page should go back to Canvas 2D, for good (a wallpaper retries after slow)
     onReady: () => void;                     // textures and stars are in: safe to reveal
+    wallpaper?: WallpaperKit;                // ?wallpaper=1: its first view and layout (its own chunk)
 }
 
 export interface GlHandle extends SkyRenderer {
@@ -156,6 +160,7 @@ class Renderer implements GlHandle {
     private swing: StandSwing;
     private rects: Rect[] = [];
     private sunDim = 1;
+    private layoutKey = '';                              // the wallpaper's layout, to know when it changed
     // The ephemeris, asked again only when the time has moved a quarter of a second (lib/skyMemo.ts): a good share of a phone's frame otherwise.
     private readonly astro = { earth: memoByTime(earthOrientation), sun: memoByTime(sunDirection), moon: memoByTime(moonState), skyRot: memoByTime(eqjToScene), gal: memoByTime(galacticToScene), planets: planetMemo() };
     private hl: { name: PlanetName; t0: number } | null = null;     // the planet the Menu asked to show, and when
@@ -216,13 +221,17 @@ class Renderer implements GlHandle {
             coarse: window.matchMedia('(pointer: coarse)').matches, renderer: ctx.caps.renderer,
         };
         this.tier = TIERS[o.params.tier ?? pickTier(dev)];
-        const pitch = o.params.pitchDeg ?? (o.params.frame === 'dial' ? PITCH_DIAL_DEG : DEFAULT_PITCH_DEG);
-        const blend = o.params.frame === 'stand' ? 1 : 0;
+        // The wallpaper: no input, and it starts on its first view (the Instrument's route sets its stage over Float).
+        const { wallpaper } = o.params;
+        const start = wallpaper && o.wallpaper ? o.wallpaper.start(o.params.views) : o.params.frame;
+        const first: FrameMode = start === 'instrument' ? 'float' : start;
+        const pitch = o.params.pitchDeg ?? (first === 'dial' ? PITCH_DIAL_DEG : DEFAULT_PITCH_DEG);
+        const blend = first === 'stand' ? 1 : 0;
         this.cam = { pitch, blend, pitchTarget: pitch, blendTarget: blend };
         this.swing = standSwingStart(standTargetDeg(o.params.standSide, pitch));
         this.observer = { lat: o.params.lat, lon: o.params.lon, place: o.params.pinned ? 'pin' : 'default' };
-        if (o.params.frame === 'mysky') this.sky = { on: true, mix: 1 };
-        if (o.params.frame === 'system') this.system = { ...this.system, on: true, m: 1, pitch: o.params.pitchDeg };
+        if (first === 'mysky') this.sky = { on: true, mix: 1 };
+        if (first === 'system') this.system = { ...this.system, on: true, m: 1, pitch: o.params.pitchDeg };
         this.labels = new Labels(o.host, this.labelDefs);
         const storage = (() => { try { return window.localStorage; } catch { return null; } })();
         this.storage = storage;
@@ -231,9 +240,10 @@ class Renderer implements GlHandle {
         const mode = this.sky.on || this.system.on || (o.params.intro === 'auto' && (o.params.capture || o.params.fixedMs !== null)) ? 'never' : o.params.intro;
         const play = shouldPlayIntro({ reduced: window.matchMedia('(prefers-reduced-motion: reduce)').matches, seenBefore: readIgnited(storage), mode });
         this.intro = { state: play ? 'wait' : 'done', start: 0, skippedAt: null };
-        for (const t of TOUCH_EVENTS) window.addEventListener(t, this.onTouch, { passive: true });
-        this.keys = attachKeys({ now: () => this.now(), togglePause: () => this.togglePause(), interact: () => this.interact(), look: key => this.keyTurn(key), timeKeys: () => !this.stage?.on });
-        this.detachInput = attachInput(o.canvas, {
+        if (!wallpaper) for (const t of TOUCH_EVENTS) window.addEventListener(t, this.onTouch, { passive: true });
+        this.keys = wallpaper ? { dir: () => 0, detach: () => {} }
+            : attachKeys({ now: () => this.now(), togglePause: () => this.togglePause(), interact: () => this.interact(), look: key => this.keyTurn(key), timeKeys: () => !this.stage?.on });
+        this.detachInput = wallpaper ? () => {} : attachInput(o.canvas, {
             pick: (x, y) => this.pick(x, y),
             grab: (x, y) => {
                 if (!this.paused) this.scrub = grab(this.scrub);
@@ -265,7 +275,7 @@ class Renderer implements GlHandle {
             reset: () => { if (this.system.on) this.system.pitch = this.system.yaw = null; else if (this.sky.on) { this.lookTo = defaultLook(this.observer.lat, this.cssW, this.cssH); this.looked = false; } else this.setFrame('float'); },
             interact: () => this.interact(),
         });
-        this.perf = new PerfMonitor({ tier: this.tier.tier, renderer: ctx.caps.renderer, dpr: window.devicePixelRatio || 1, canvasDpr: 1 });
+        this.perf = new PerfMonitor({ tier: this.tier.tier, renderer: ctx.caps.renderer, dpr: window.devicePixelRatio || 1, canvasDpr: 1 }, wallpaper ? WALLPAPER_FRAME_MS : 0);
         if (o.params.perf) this.unmountPerf = this.perf.mount(o.host);
         this.initScene();
         this.unwatch = watchContext(o.canvas, () => this.onLost(), () => this.onRestored());
@@ -658,7 +668,11 @@ class Renderer implements GlHandle {
 
     resize(width: number, height: number, dpr: number): void {
         const w = Math.max(1, width), h = Math.max(1, height);
-        const sized = w !== this.cssW || h !== this.cssH;
+        let sized = w !== this.cssW || h !== this.cssH;
+        if (this.o.wallpaper) {                              // its own layout: the screen's margins may change with the size, or without it
+            const layout = this.o.wallpaper.layout(w, h, this.o.params.safe), key = JSON.stringify(layout);
+            if (key !== this.layoutKey) { this.layoutKey = key; setWallpaperOverlay(layout); this.labels.placeNote(layout.note); sized = true; }
+        }
         if (sized) { this.heading = null; this.fit = null; this.fitKey = ''; this.rects = overlayRects(w, h); this.skyRects = [...this.rects, mySkyNoteRect(w, h)]; }   // the heading depends on the layout
         this.cssW = w;
         this.cssH = h;
@@ -668,7 +682,8 @@ class Renderer implements GlHandle {
     }
 
     private applySize(): void {
-        const d = Math.min(this.dpr, this.tier.maxDpr);
+        const top = Math.min(this.dpr, this.tier.maxDpr);
+        const d = this.o.params.wallpaper ? budgetRatio(this.cssW, this.cssH, top) : top;      // 4K, 5K and ultrawide stay cheap
         const c = this.o.canvas;
         c.width = Math.max(1, Math.round(this.cssW * d));
         c.height = Math.max(1, Math.round(this.cssH * d));
@@ -682,6 +697,9 @@ class Renderer implements GlHandle {
     }
 
     // The Earth as drawn: MONTH and YEAR hold its spin still.
+    // A wallpaper runs for days, and a shader's float loses the twinkle's fine steps: its seconds start again each hour.
+    private shaderSec(tSec: number): number { return this.o.params.wallpaper ? tSec % 3600 : tSec; }
+
     private orientation(frame: GlFrame): EarthOrientation {
         const natural = this.astro.earth(frame.date);
         this.spin = stepSpin(this.spin ?? initialSpin(natural.gastDeg), natural.gastDeg, frame.frozen, frame.dtMs, frame.reduced);
@@ -773,7 +791,7 @@ class Renderer implements GlHandle {
             skyRot: this.astro.skyRot(frame.date), sceneToGal,
             ringRadius: R, moonRingRadius: f.moonRingRadius, sunLon: frame.sky.sunLon, sunSector: sm >= 0.5 ? [0, 0] : sectorAt(frame.sky.sunLon),   // on the stage the calendar arc is the only bright stretch of ring
             planets: sm >= 1 ? [] : sm > 0 ? this.layer.draws.map(d => ({ ...d, gain: d.gain * (1 - sm) })) : this.layer.draws,
-            timeSec: frame.reduced ? 0 : frame.tSec, cloudSpin: frame.reduced ? 0 : frame.tSec * 1.5e-4,
+            timeSec: frame.reduced ? 0 : this.shaderSec(frame.tSec), cloudSpin: frame.reduced ? 0 : frame.tSec * 1.5e-4,
             twinkle: !frame.reduced,
             fx: { sun: this.sunDim * parts.sun, ring: parts.ring, moon: parts.moon, stars: parts.stars, milkyWay: parts.milkyWay, earth: parts.earth, lights: parts.lights, atmosphere: parts.atmosphere },
             texFade: { ...this.texFade },
@@ -808,7 +826,7 @@ class Renderer implements GlHandle {
             skyRot: this.astro.skyRot(frame.date), sceneToGal: mat3Transpose(this.astro.gal(frame.date)),
             ringRadius: SKY_RADIUS, moonRingRadius: 0, sunLon: frame.sky.sunLon, sunSector: sectorAt(frame.sky.sunLon),
             planets: f.draws,
-            timeSec: frame.reduced ? 0 : frame.tSec, cloudSpin: 0, twinkle: !frame.reduced,
+            timeSec: frame.reduced ? 0 : this.shaderSec(frame.tSec), cloudSpin: 0, twinkle: !frame.reduced,
             fx: { sun: f.sun.dim, ring: 1, moon: 1, stars: f.light.stars, milkyWay: 0.95 * f.light.milkyWay, earth: 0, lights: 0, atmosphere: 0 },
             texFade: { ...this.texFade },
             faintFade: this.faintFade,
@@ -881,6 +899,7 @@ class Renderer implements GlHandle {
             w: this.cssW, h: this.cssH, t: this.lastMs,       // t: the instant on screen, epoch ms
             vp: Array.from(s.vp, r5),
             rects: s.rects,
+            ...(this.o.params.wallpaper ? { frame: this.frame() } : {}),      // which view, for the checks
             ringVis: this.scene.ringVisibility().ring,
             labels: this.labels.boxes().map(l => ({ n: l.name, x: r1(l.cx), y: r1(l.cy), w: r1(l.w), h: r1(l.h), v: l.visible ? 1 : 0, ...(l.o !== undefined ? { o: r2(l.o) } : {}) })),   // o: the opacity drawn, for the planets' names
             ...(f ? this.skyBodies(f) : o ? this.systemBodies(s, o) : this.earthBodies(s)),
@@ -1030,13 +1049,15 @@ class Renderer implements GlHandle {
         if (!s.stage) this.stageLabels?.hide();
         const o = m > 0 ? this.systemFrame : null;
         const narrow = this.cssW < 768 || this.cssH < 480;           // no rhythm controls there
-        if (o) this.labels.setNote(systemNote(o.earthLon, o.earthAu, !frame.frozen && this.paused === null && this.rate < 5, narrow, o.sight !== null), s.dim * smoother(m));
+        const atNow = !this.o.params.wallpaper && !frame.frozen && this.paused === null && this.rate < 5;     // a wallpaper gives no hints (drag, YEAR)
+        if (wallpaperOverlay()?.compact) this.labels.setNote(null);      // a phone's wallpaper: only what reads at a glance
+        else if (o) this.labels.setNote(systemNote(o.earthLon, o.earthAu, atNow, narrow, o.sight !== null), s.dim * smoother(m));
         else this.labels.setNote(inSky && f ? skyNote(this.look, this.observer.place, f.sun.alt) : null, s.dim);
         this.labels.setTitle(ig ? ig.parts.title : 0);
         this.publishBodies(s);
         const act = this.perf.frame(frame.dtMs, performance.now() - t0, performance.now(), this.scene.gpuMs());
         if (act.scale !== undefined) { this.renderScale = act.scale; this.applySize(); }
-        if (act.fallback) this.o.onFallback('slower than 20 fps for 5 s');
+        if (act.fallback) this.o.onFallback('slower than 20 fps for 5 s', true);
         this.perf.paint(performance.now());
 
         if (!this.ready && ((this.loaded.has('earthDay') && this.starsLoaded) || performance.now() - this.t0 > READY_TIMEOUT_MS)) {
@@ -1056,6 +1077,7 @@ class Renderer implements GlHandle {
 
     dispose(): void {
         this.disposed = true;
+        if (this.o.params.wallpaper) setWallpaperOverlay(null);
         this.unwatch();
         this.detachInput();
         this.keys.detach();

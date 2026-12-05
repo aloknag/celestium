@@ -22,6 +22,13 @@ describe('with the GPU sky the default', () => {
         expect(p.hand).toBeNull();
     });
 
+    it('makes the plain address a wallpaper with ?wallpaper=1, and keeps it one with gl=0 (the 2D sky)', () => {
+        expect(parseGlParams('?wallpaper=1').wallpaper).toBe(true);
+        expect(parseGlParams('?wallpaper=1').enabled).toBe(true);
+        expect(parseGlParams('?gl=0&wallpaper=1')).toMatchObject({ enabled: false, wallpaper: true });
+        expect(parseGlParams('').wallpaper).toBe(false);
+    });
+
     it('gives the new pages to every URL, gl=0 included', () => {
         for (const s of ['', '?gl=0', '?gl=1', '?frame=dial']) expect(newPages(s)).toBe(true);
     });

@@ -1,8 +1,11 @@
-// Default-mode regression proof: without ?gl the landing must be what main renders. Two servers, one from this
-// branch and one from a checkout of main, are driven with a fake clock (Playwright's page.clock), so both
-// run the same virtual milliseconds and the 2D canvas must come out pixel for pixel the same. Also proves the
-// default route requests no GPU chunk, texture or star file, and shows no GPU canvas or frame chips. The same for the
-// old HUD (/cosmos) and Manifesto (/help), which must not request the new pages' chunk either.
+// This branch against a build of main: for a visitor without ?wallpaper=1 nothing may change. Two preview servers; each
+// address is loaded twice from main and once from the branch at the same instant (the clock held) with reduced motion, so
+// the sky stands still, and compared: the visible words and elements, the canvases, how many scripts and sheets are asked
+// for (their names may differ), which textures and stars, no new console error, nothing of the wallpaper's, and pixels no
+// further from main than main is from itself. 4K textures are answered 404 on both (a build of a commit has none),
+// service workers are blocked and web fonts served empty. A case that differs is run once more before it fails.
+//   main:     node scripts/pwa/repro.mjs build origin/main <dir> main ; npx vite preview --outDir <dir> --port 5198
+//   branch:   npm run build ; npx vite preview --port 5199
 //   node scripts/capture/regression.mjs [--branch http://localhost:5199] [--main http://localhost:5198]
 import { chromium } from 'playwright-core';
 import sharp from 'sharp';
@@ -11,74 +14,84 @@ const arg = (k, d) => { const i = process.argv.indexOf(k); return i >= 0 ? proce
 const BRANCH = arg('--branch', 'http://localhost:5199');
 const MAIN = arg('--main', 'http://localhost:5198');
 const SIZES = [[1280, 800], [1920, 1080], [768, 1024], [390, 844], [320, 568], [844, 390]];
-const ROUTES = ['', 'cosmos', 'help'];
-const RHO = 'header h1 + div > div:last-child';         // ρ in the HUD's God String
-const START = new Date('2026-11-27T16:30:00Z');
+const PAGES = [                                           // each address, and what says it is up
+    ['/', 'canvas[data-gl-ready="1"]'], ['/cosmos', '[data-instrument][data-sky-up="1"]'], ['/help', '[data-manifesto]'],
+    ['/?gl=0', '[data-sky="menu-button"]'], ['/cosmos?gl=0', '[data-instrument]'], ['/help?gl=0', '[data-manifesto]'],
+];
+const AT = new Date('2026-11-27T16:30:00Z');
 
 const browser = await chromium.launch({ channel: 'msedge', headless: true });
-let failed = 0;
 
-async function shoot(base, w, h, reduced = false, route = '') {
-    const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, ...(reduced ? { reducedMotion: 'reduce' } : {}) });
+async function load(base, address, up, w, h) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, reducedMotion: 'reduce', timezoneId: 'Europe/Paris', serviceWorkers: 'block' });
     const page = await ctx.newPage();
-    const requests = [];
-    const errors = [];
-    page.on('request', (r) => requests.push(r.url()));
-    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    const requests = [], errors = [];
+    page.on('request', (r) => requests.push(r.url().startsWith(base) ? r.url().slice(base.length) : r.url()));
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().replaceAll(base, '')); });
     page.on('pageerror', (e) => errors.push(e.message));
-    // The HUD uses web fonts: served empty, so both builds fall back to the same system fonts and nothing waits on a
-    // network. Its CSS animations (header flicker) run outside the fake clock, so they are stopped in its screenshots.
     await page.route('https://fonts.googleapis.com/**', (r) => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
-    await page.clock.install({ time: START });
-    await page.clock.pauseAt(new Date(START.getTime() + 500));   // paused before the page exists: only runFor() moves time
-    await page.goto(`${base}/${route}`, { waitUntil: 'load' });
-    await page.clock.runFor(route ? 3000 : 1500);        // virtual time: React mounts, the 2D loop draws about 90 frames (the HUD settles longer)
-    // The HUD's live ρ digits are caught mid-roll at a slightly different point each run (performance.now() is not
-    // exactly repeatable), so that one element is masked in the picture and left out of the text. interact.mjs
-    // --only instrument checks its value.
-    const png = await page.screenshot(route ? { animations: 'disabled', mask: [page.locator(RHO)] } : {});
-    if (route) await page.evaluate((rho) => document.querySelector(rho)?.remove(), RHO);
-    const dom = await page.evaluate(() => ({
-        text: document.body.innerText.replace(/\s+/g, ' ').trim(),
-        gl: !!document.querySelector('[data-sky="gl"]'),
-        frames: !!document.querySelector('[data-sky="frames"]'),
-        perf: !!document.querySelector('[data-sky="perf"]'),
-        canvases: document.querySelectorAll('canvas').length,
-    }));
+    await page.route(/\/tex\/(4k\/|manifest\.4k\.json)/, (r) => r.fulfill({ status: 404 }));
+    await page.clock.setFixedTime(AT);
+    await page.goto(base + address, { waitUntil: 'load' });
+    await page.waitForSelector(up, { timeout: 60000 });
+    await page.waitForTimeout(4000);                       // the textures in and faded up
+    const png = await page.screenshot({ animations: 'disabled', timeout: 180_000 });   // 26 s at 1920x1080@2 on an integrated GPU
+    const seen = await page.evaluate(() => {
+        // not display:none, visibility:hidden or opacity 0 (the planet names fade in and out on their own)
+        const shown = (el) => {
+            if (getComputedStyle(el).visibility === 'hidden') return false;
+            for (let e = el; e; e = e.parentElement) { const s = getComputedStyle(e); if (s.display === 'none' || s.opacity === '0') return false; }
+            return true;
+        };
+        const elements = [...document.body.querySelectorAll('*')].filter(shown);
+        const words = elements.flatMap((e) => [...e.childNodes].filter((n) => n.nodeType === 3 && n.textContent.trim()).map((n) => n.textContent.trim()));
+        return { words: words.join(' '), elements: elements.map((e) => `${e.tagName} ${e.getAttribute('class') ?? ''}`).join('\n'), canvases: document.querySelectorAll('canvas').length };
+    });
     await ctx.close();
-    return { png, dom, requests, errors };
+    return {
+        ...seen, errors,
+        raw: await sharp(png).resize(w / 2, h / 2, { kernel: 'cubic', fit: 'fill' }).raw().toBuffer({ resolveWithObject: true }),
+        scripts: requests.filter((u) => /^\/assets\/.*\.(js|css)$/.test(u) && !/workbox-window/.test(u)).length,
+        assets: requests.filter((u) => /^\/(tex|data)\//.test(u)).sort().join(' '),
+        wallpaper: requests.filter((u) => /wallpaper/i.test(u)).join(' '),
+    };
 }
 
-const REDUCED = process.argv.includes('--reduced');
-// The fake clock is not perfectly repeatable (performance.now() after the same runFor differs by a few ms, so
-// anti-aliased edge pixels flip by a few levels even between two runs of main). So the comparison is made on a
-// 4x4 box-filtered copy of each screenshot, where that jitter averages away and any real change (a ring, a label,
-// a star layer, a colour) does not: the branch passes when no filtered pixel is more than 3 levels (of 255) from main.
-const raw = async (png, w, h) => sharp(png).resize(Math.round(w / 4), Math.round(h / 4), { kernel: 'cubic', fit: 'fill' }).raw().toBuffer({ resolveWithObject: true });
-function compare(x, y) {
-    let n = 0, max = 0;
+// Pixels of the half-size copy (4x4 screenshot pixels each) more than 3 levels apart: edge jitter averages away.
+function apart(x, y) {
+    let n = 0;
     for (let i = 0; i < x.data.length; i += x.info.channels) {
-        const d = Math.max(Math.abs(x.data[i] - y.data[i]), Math.abs(x.data[i + 1] - y.data[i + 1]), Math.abs(x.data[i + 2] - y.data[i + 2]));
-        if (d > 3) n++;
-        if (d > max) max = d;
+        if (Math.max(Math.abs(x.data[i] - y.data[i]), Math.abs(x.data[i + 1] - y.data[i + 1]), Math.abs(x.data[i + 2] - y.data[i + 2])) > 3) n++;
     }
-    return { n, max };
+    return n;
 }
-for (const route of ROUTES) {
+const where = (x, y) => { let i = 0; while (x[i] === y[i]) i++; return `…${x.slice(Math.max(0, i - 40), i + 60)}… / …${y.slice(Math.max(0, i - 40), i + 60)}…`; };
+
+async function differences(address, up, w, h) {
+    const a = await load(MAIN, address, up, w, h), a2 = await load(MAIN, address, up, w, h), b = await load(BRANCH, address, up, w, h);
+    const noise = apart(a.raw, a2.raw), delta = Math.min(apart(b.raw, a.raw), apart(b.raw, a2.raw));
+    const faults = [];
+    if (b.words !== a.words && b.words !== a2.words) faults.push(`words: ${where(a.words, b.words)}`);
+    if (b.elements !== a.elements && b.elements !== a2.elements) faults.push(`visible elements: ${where(a.elements, b.elements)}`);
+    if (b.canvases !== a.canvases) faults.push(`canvases ${a.canvases}/${b.canvases}`);
+    if (b.scripts !== a.scripts) faults.push(`scripts and sheets ${a.scripts}/${b.scripts}`);
+    if (b.assets !== a.assets) faults.push(`textures and stars ${a.assets} / ${b.assets}`);
+    if (b.wallpaper) faults.push(`asked for ${b.wallpaper}`);
+    const fresh = b.errors.filter((e) => !a.errors.includes(e) && !a2.errors.includes(e));
+    if (fresh.length) faults.push(`new console errors ${fresh.join(' | ')}`);
+    if (delta > noise) faults.push(`pixels off: main vs main ${noise}, branch vs main ${delta}`);
+    return { faults, saw: `pixels off ${noise} main/main, ${delta} branch/main; ${b.words.length} characters shown, ${b.canvases} canvases, ${b.scripts} scripts and sheets, ${b.assets ? b.assets.split(' ').length : 0} textures and stars` };
+}
+
+let failed = 0;
+for (const [address, up] of PAGES) {
     for (const [w, h] of SIZES) {
-        const a = await shoot(MAIN, w, h, REDUCED, route), a2 = await shoot(MAIN, w, h, REDUCED, route), b = await shoot(BRANCH, w, h, REDUCED, route);
-        const [ra, ra2, rb] = await Promise.all([raw(a.png, 2 * w, 2 * h), raw(a2.png, 2 * w, 2 * h), raw(b.png, 2 * w, 2 * h)]);
-        const noise = compare(ra, ra2), delta = compare(ra, rb);
-        const gpuRequests = b.requests.filter((u) => /\/(tex|data)\//.test(u) && !/\/src\/|@vite|node_modules/.test(u));
-        // as many scripts and sheets as main asks for: no lazy chunk, whatever it is called
-        const assets = (r) => r.requests.filter((u) => /\/assets\/.*\.(js|css)$/.test(u) && !/workbox-window/.test(u)).length;   // this branch's PWA reload fix
-        const newErrors = b.errors.filter((e) => !a.errors.includes(e));     // the old HUD's own messages are main's too
-        const pixelsOk = delta.n === 0;
-        const ok = pixelsOk && a.dom.text === b.dom.text && !b.dom.gl && !b.dom.frames && !b.dom.perf && b.dom.canvases === a.dom.canvases && gpuRequests.length === 0 && assets(b) === assets(a) && newErrors.length === 0;
-        if (!ok) failed++;
-        console.log(`${ok ? 'PASS' : 'FAIL'}  /${route} ${w}x${h}@2x  filtered pixels off by more than 3 levels: main vs main ${noise.n} (largest step ${noise.max}), main vs branch ${delta.n} (largest step ${delta.max})  text equal ${a.dom.text === b.dom.text}  GPU canvas ${b.dom.gl}  chips ${b.dom.frames}  canvases ${a.dom.canvases}/${b.dom.canvases}  texture or star requests ${gpuRequests.length}  scripts and sheets ${assets(a)}/${assets(b)}  new console errors ${newErrors.length}`);
+        let got = await differences(address, up, w, h), again = '';
+        if (got.faults.length) { again = ` (second run; the first: ${got.faults.join('; ')})`; got = await differences(address, up, w, h); }
+        if (got.faults.length) failed++;
+        console.log(`${got.faults.length ? 'FAIL' : 'PASS'}  ${address} ${w}x${h}  ${got.faults.join('; ') || got.saw}${again}`);
     }
 }
 await browser.close();
-console.log(failed ? `\n${failed} FAILED` : '\nDefault /, /cosmos and /help: same DOM text, same canvas count, no lazy chunk, texture or star request, no GPU canvas, and no filtered pixel more than 3 levels from main, at 6 viewports.');
+console.log(failed ? `\n${failed} FAILED` : `\nThe same as main at ${PAGES.length} addresses and ${SIZES.length} sizes.`);
 process.exit(failed ? 1 : 0);

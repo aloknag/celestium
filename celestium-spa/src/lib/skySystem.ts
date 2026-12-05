@@ -8,7 +8,7 @@ import { FOV_Y_DEG, MOON_RING_SHARE, RING_RATIO } from './skyFraming';
 import type { Framing } from './skyFraming';
 import { eqjToScene } from './skyGl';
 import { phoneReadoutBottom, SPEC } from './skyLayout';
-import { mySkyNoteRect, overlayClass, overlayRects } from './skyOverlayModel';
+import { mySkyNoteRect, overlayClass, overlayRects, wallpaperOverlay } from './skyOverlayModel';
 import type { Rect } from './skyOverlayModel';
 import { length, mat3Apply, normalize } from './vec';
 import type { Mat3, Vec3 } from './vec';
@@ -59,6 +59,8 @@ export function sightLine(earth: Vec3, planet: Vec3, lonDeg: number, n: number):
 
 // The free part of the screen: under the readout on a phone, right of it in a short window, above the line of words.
 export function systemStage(w: number, h: number): Rect {
+    const wallpaper = wallpaperOverlay();
+    if (wallpaper) return wallpaper.system;
     const cls = overlayClass(w, h);
     const note = mySkyNoteRect(w, h).y0;                     // the line of words sits above the chips in every layout
     if (cls === 'phone') return { x0: 4, y0: phoneReadoutBottom(w) + 4, x1: w - 4, y1: note - 2 };

@@ -8,7 +8,7 @@
 // along the ring. A Sun-tied heading would pin the Sun to the screen and make the stars turn instead.
 import { FIT_PITCH_DEG, framing } from './skyFraming';
 import type { Framing } from './skyFraming';
-import { overlayRects, pointInRects } from './skyOverlayModel';
+import { overlayRects, overlayVersion, pointInRects } from './skyOverlayModel';
 import { galacticToScene } from './skyGl';
 import { skyAt } from './sky';
 import { mat3Apply, mat3Transpose } from './vec';
@@ -42,7 +42,7 @@ const wrap = (x: number) => ((x + 540) % 360) - 180;
 // The framing depends on the layout, not on the day: a year of headings (milkyWayYearFraction) solves it once.
 const framings = new Map<string, Framing>();
 function framingOnce(w: number, h: number, elev: number): Framing {
-    const key = `${w}x${h}@${elev}`;
+    const key = `${w}x${h}@${elev}/${overlayVersion()}`;
     let f = framings.get(key);
     if (!f) { f = framing(w, h, elev); framings.set(key, f); }
     return f;

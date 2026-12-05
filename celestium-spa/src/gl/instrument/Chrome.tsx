@@ -10,7 +10,7 @@ export const Chrome = memo(function Chrome({ wordmark = true, extra }: { wordmar
     return (
         <div className="flex shrink-0 items-center justify-between pt-3.5">
             <span data-clear className="font-sky-mono text-xs uppercase leading-none tracking-[0.45em] text-night-dim">{wordmark ? 'Celestium' : ''}</span>
-            <div data-clear className="relative z-40">
+            <div data-clear data-control className="relative z-40">
                 <SkyMenu items={PAGES} extra={extra} />
             </div>
         </div>

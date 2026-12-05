@@ -18,6 +18,7 @@
 //
 // From celestium-spa/, with the dev server or a preview running:
 //   node scripts/capture/overlap.mjs [--base http://localhost:5199] [--only 1280x800] [--frames float,stand,dial,mysky,system,instrument] [--quick] [--approach-only]
+//   node scripts/capture/overlap.mjs --wallpaper [--only 390x844@3|live]   the wallpaper (?wallpaper=1) on every screen (below)
 // Output: docs/capture/t4b/overlap.json (gitignored) and a summary on stdout. Exit code 1 if anything overlaps.
 import { chromium } from 'playwright-core';
 import path from 'node:path';
@@ -30,12 +31,13 @@ const ONLY = arg('--only', null);
 const ASKED = arg('--frames', 'float,stand,dial,mysky,system,instrument').split(',');
 const FRAMES = ASKED.filter((f) => f !== 'instrument');
 const QUICK = process.argv.includes('--quick');
+const WALLPAPER = process.argv.includes('--wallpaper');
 const APPROACH_ONLY = process.argv.includes('--approach-only');       // only the planet names in motion at the end, not the 14 frames of each viewport
 const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'docs', 'capture', 't4b');
 mkdirSync(OUT, { recursive: true });
 
 const VIEWPORTS = [[320, 568], [390, 844], [768, 1024], [1280, 800], [1366, 768], [1920, 1080], [844, 390]]
-    .filter(([w, h]) => !APPROACH_ONLY && (!ONLY || ONLY === `${w}x${h}`));
+    .filter(([w, h]) => !WALLPAPER && !APPROACH_ONLY && (!ONLY || ONLY === `${w}x${h}`));
 const SEASONS = [['mar20', '2027-03-20T12:00:00Z'], ['jun21', '2027-06-21T12:00:00Z'], ['sep22', '2027-09-22T12:00:00Z'], ['dec21', '2027-12-21T12:00:00Z']];
 const DAY = '2027-01-06';                                  // Stand and Dial: the user's day, Paris, every 4 h plus local noon
 const HOURS = QUICK ? [0, 12] : [0, 4, 8, 11, 12, 16, 20];
@@ -156,7 +158,7 @@ for (const [w, h] of VIEWPORTS) {
 // for their names to meet). Run through it at the YEAR rate and read the geometry every 100 ms: when two names overlap, only one may be
 // drawn (opacity above 0.04), never both, so no name shows through another while it fades. On a phone the same run puts Mars and Jupiter
 // past the left edge, where their markers have to stay apart.
-const APPROACH = FRAMES.length ? [[1280, 800], [390, 844]].filter(([w, h]) => !ONLY || ONLY === `${w}x${h}`) : [];
+const APPROACH = FRAMES.length && !WALLPAPER ? [[1280, 800], [390, 844]].filter(([w, h]) => !ONLY || ONLY === `${w}x${h}`) : [];
 const approachRows = [];
 for (const [w, h] of APPROACH) {
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
@@ -227,7 +229,7 @@ const INSTRUMENT_CLASHES = () => {
     const off = boxes.filter((b) => b.r.left < -0.5 || b.r.right > window.innerWidth + 0.5).map((b) => b.say);
     return { clashes: [...new Set(clashes)], off: [...new Set(off)], boxes: boxes.length, text: boxes.map((b) => ({ x0: b.r.left, y0: b.r.top, x1: b.r.right, y1: b.r.bottom })) };
 };
-if (ASKED.includes('instrument') && !APPROACH_ONLY) {
+if (ASKED.includes('instrument') && !APPROACH_ONLY && !WALLPAPER) {
     const year = Array.from({ length: 24 }, (_, i) => new Date(Date.UTC(2026, 11, 4) + i * 15.25 * 86400e3).toISOString());
     const few = ['2026-12-04T14:00:00Z', '2027-03-17T00:00:00Z', '2027-09-22T09:00:00Z'];      // late year, Null Interval, autumn
     let checked = 0;
@@ -294,6 +296,165 @@ if (ASKED.includes('instrument') && !APPROACH_ONLY) {
     }
     instrumentChecked = checked;
 }
+
+// ---- the wallpaper (?wallpaper=1) on every screen ---------------------------------------------------------------------
+// Each view on its own (?views=) at every screen, plus a taskbar, a notch and ?safe=: the words inside the safe area and off each
+// other, the model matching them, no ring, names, planets or Earth in or under them, nothing to click, and the pixels
+// drawn within the budget. Then the same checks after a live rotation, resize and device-ratio change. Stills and a
+// table of drawn pixels go to docs/capture/wallpaper/.
+const SCREENS = [
+    [1920, 1080, 1], [2560, 1440, 1], [3840, 2160, 1], [3840, 2160, 1.5], [5120, 1440, 1], [1440, 900, 2], [1512, 982, 2], [2560, 1440, 2],
+    [820, 1180, 2], [1180, 820, 2], [1024, 1366, 2], [390, 844, 3], [430, 932, 3], [375, 667, 2], [360, 800, 3], [412, 915, 2.625], [844, 390, 3],
+    [911, 512, 1.5],                                                                            // a small laptop at 150 %
+].map(([w, h, d]) => ({ w, h, d })).concat([
+    { w: 1920, h: 1080, d: 1, tag: 'taskbar', taskbar: 48 },                                    // screen.availHeight, detected
+    { w: 390, h: 844, d: 3, tag: 'notch', notch: { top: 47, bottom: 34 } },                       // env(safe-area-inset-*)
+    { w: 844, h: 390, d: 3, tag: 'notch-side', notch: { left: 47, right: 47, bottom: 21 } },
+    { w: 1920, h: 1080, d: 1, tag: 'safe', safe: { top: 40, right: 200, bottom: 60, left: 120 } },   // ?safe= instead of what is detected
+]);
+const VIEWS = ['float', 'stand', 'dial', 'mysky', 'system', 'instrument'];
+const BUDGET = 2560 * 1440;
+const label = (s) => `${s.w}x${s.h}@${s.d}${s.tag ? `-${s.tag}` : ''}`;
+const margins = (s) => s.safe ?? { top: 0, right: 0, bottom: s.taskbar ?? 0, left: 0, ...(s.notch ?? {}) };
+
+// The words as the eye sees them, CSS px: each text block of the wallpaper's own overlay.
+const WORDS = () => [...document.querySelectorAll('[data-sky="readout"], [data-sky="sentence"], [data-sky="credit"], [data-sky="mysky-note"]')]
+    .filter((el) => getComputedStyle(el).display !== 'none')
+    .map((el) => {
+        const lines = [];
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+            if (!n.textContent.trim()) continue;
+            const range = document.createRange();
+            range.selectNodeContents(n);
+            for (const r of range.getClientRects()) if (r.width > 0 && r.height > 0) lines.push({ x0: r.left, y0: r.top, x1: r.right, y1: r.bottom });
+        }
+        return { block: el.dataset.sky, lines };
+    }).filter((b) => b.lines.length);
+
+const FACTS = () => {
+    const root = document.querySelector('#root > div'), c = document.querySelector('canvas[data-sky="gl"]');
+    const controls = [...document.querySelectorAll('button, a[href], input, select')]
+        .filter((e) => !e.hasAttribute('data-symbol') && getComputedStyle(e).visibility !== 'hidden' && e.getBoundingClientRect().width > 0)
+        .map((e) => e.textContent.trim().slice(0, 20) || e.tagName);
+    const note = document.querySelector('[data-sky="mysky-note"]');
+    return {
+        k: root.getBoundingClientRect().width / root.offsetWidth, canvas: [c.width, c.height], controls, inert: root.hasAttribute('inert'),
+        note: note && getComputedStyle(note).display !== 'none' && note.textContent ? note.textContent : null,
+    };
+};
+
+async function checkWallpaper(page, view, s, w, h) {
+    const f = await page.evaluate(FACTS);
+    const m = margins(s), safe = { x0: m.left, y0: m.top, x1: w - m.right, y1: h - m.bottom };
+    const compact = (safe.x1 - safe.x0) / f.k < 768 || (safe.y1 - safe.y0) / f.k < 480;
+    const instrument = view === 'instrument';
+    const words = instrument ? null : await page.evaluate(WORDS);
+    const dom = instrument ? await page.evaluate(INSTRUMENT_CLASHES) : null;
+    const text = instrument ? dom.text : words.flatMap((b) => b.lines);
+    const union = (ls) => ({ x0: Math.min(...ls.map((r) => r.x0)), y0: Math.min(...ls.map((r) => r.y0)), x1: Math.max(...ls.map((r) => r.x1)), y1: Math.max(...ls.map((r) => r.y1)) });
+    const blocks = instrument ? [] : words.map((b) => ({ n: b.block, ...union(b.lines) }));
+    const cross = (a, b) => a.x0 < b.x1 - 0.5 && a.x1 > b.x0 + 0.5 && a.y0 < b.y1 - 0.5 && a.y1 > b.y0 + 0.5;
+    const stage = text.map((r) => ({ x0: r.x0 / f.k, y0: r.y0 / f.k, x1: r.x1 / f.k, y1: r.y1 / f.k }));
+    const b = JSON.parse(await page.locator('canvas[data-sky="gl"]').getAttribute('data-gl-bodies'));
+    const sw = b.w, sh = b.h, sky = b.view === 'mysky', away = sky || b.view === 'system';
+    const ring = circle(b.vp, b.ring.R, sw, sh, 360);
+    const drawn = (digits, i) => Number(digits[i]) >= 2;
+    const nearEdge = (x, y, e) => x < e || y < e || x > sw - e || y > sh - e;
+    const names = [...b.labels.filter((l) => l.v), ...(instrument ? (b.stage?.marks ?? []) : [])];
+    const found = {
+        outsideSafe: text.filter((r) => r.x0 < safe.x0 - 0.5 || r.y0 < safe.y0 - 0.5 || r.x1 > safe.x1 + 0.5 || r.y1 > safe.y1 + 0.5).length,
+        wordsOverWords: instrument ? dom.clashes : blocks.flatMap((a, i) => blocks.slice(i + 1).filter((c) => cross(a, c) && !(a.n === 'readout' && c.n === 'wordmark')).map((c) => `${a.n}/${c.n}`)),
+        offScreen: instrument ? dom.off : [],
+        modelDrift: instrument ? [] : stage.filter((r) => !b.rects.some((q) => r.x0 >= q.x0 - 2 && r.y0 >= q.y0 - 2 && r.x1 <= q.x1 + 2 && r.y1 <= q.y1 + 2)).map((r) => `${Math.round(r.x0)},${Math.round(r.y0)},${Math.round(r.x1)},${Math.round(r.y1)}`),
+        ringInText: ring.filter((p, i) => drawn(b.ringVis, i) && hit(p[0], p[1], stage, PAD)).length,
+        ringAtEdge: instrument ? 0 : ring.filter((p, i) => drawn(b.ringVis, i) && nearEdge(p[0], p[1], 3)).length,
+        planetsOverText: instrument ? 0 : (b.planets ?? []).filter((p) => p.g >= 0.3 && hit(p.x, p.y, stage, PAD)).length,
+        labelsOverText: names.filter((l) => boxHit(l, stage)).length,
+        labelsOverLabels: touching(names).length,
+        labelsAtEdge: b.labels.filter((l) => l.v && (nearEdge(l.x - l.w / 2, l.y - l.h / 2, 11.5) || nearEdge(l.x + l.w / 2, l.y + l.h / 2, 11.5))).length,
+        earthOverText: instrument || sky ? 0 : discHit(b.earth.x, b.earth.y, b.earth.r, stage) ? 1 : 0,
+        sunGlowOverText: !instrument && !(sky && b.sun.alt <= 0) && discHit(b.sun.x, b.sun.y, b.sun.glow, stage) ? 1 : 0,
+        controls: f.controls,
+        view: (b.frame ?? '') === (instrument ? b.frame : view) ? '' : `shows ${b.frame}`,
+        note: compact && f.note ? 'a note on a compact screen' : !compact && (view === 'mysky' || view === 'system') && !f.note ? 'no note' : '',
+        pixels: f.canvas[0] * f.canvas[1] > BUDGET * 1.01 ? `${f.canvas.join('x')} over the budget` : '',
+        inert: f.inert ? '' : 'not inert',
+    };
+    if (instrument) found.marksMissing = ['VE', 'SS', 'AE', 'WS'].filter((n) => !b.stage?.marks.some((q) => q.n === n));
+    const bad = Object.entries(found).filter(([k, v]) => k !== 'sunGlowOverText' && (Array.isArray(v) ? v.length : v)).map(([k, v]) => `${k}: ${JSON.stringify(v).slice(0, 120)}`);
+    return { bad, sunGlow: found.sunGlowOverText, k: f.k, canvas: f.canvas, compact };
+}
+
+async function openWallpaper(s, view) {
+    const ctx = await browser.newContext({ viewport: { width: s.w, height: s.h }, deviceScaleFactor: s.d, timezoneId: 'Europe/Paris' });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    page.on('pageerror', (e) => errors.push(e.message));
+    if (s.taskbar) await page.addInitScript((px) => Object.defineProperty(Screen.prototype, 'availHeight', { get() { return this.height - px; } }), s.taskbar);
+    if (s.notch) await (await ctx.newCDPSession(page)).send('Emulation.setSafeAreaInsetsOverride', { insets: s.notch });
+    await page.clock.setFixedTime(new Date('2027-01-06T10:00:00Z'));             // 11:00 in Paris: the longest sentence
+    const safe = s.safe ? `&safe=${s.safe.top},${s.safe.right},${s.safe.bottom},${s.safe.left}` : '';
+    await page.goto(`${BASE}/?wallpaper=1&views=${view}${safe}`, { waitUntil: 'load' });
+    await page.waitForSelector(view === 'instrument' ? '[data-instrument][data-sky-up="1"]' : 'canvas[data-gl-ready="1"]', { timeout: 60000 });
+    await page.waitForTimeout(view === 'instrument' ? 2400 : 2200);
+    return { ctx, page, errors };
+}
+
+if (WALLPAPER) {
+    const dir = path.resolve(OUT, '..', 'wallpaper');
+    mkdirSync(dir, { recursive: true });
+    const only = SCREENS.filter((s) => !ONLY || label(s) === ONLY);
+    const table = [];
+    let checked = 0, glows = 0;
+    for (const s of only) {
+        for (const view of VIEWS) {
+            const { ctx, page, errors } = await openWallpaper(s, view);
+            const r = await checkWallpaper(page, view, s, s.w, s.h);
+            await page.screenshot({ path: path.join(dir, `${label(s)}-${view}.png`) });
+            checked++;
+            glows += r.sunGlow;
+            if (r.bad.length || errors.length) problems.push({ screen: label(s), view, bad: r.bad, errors });
+            if (view === 'float') table.push({ screen: label(s), stageScale: +r.k.toFixed(3), compact: r.compact, canvas: r.canvas.join('x'), megapixels: +((r.canvas[0] * r.canvas[1]) / 1e6).toFixed(2) });
+            await ctx.close();
+        }
+        console.error(`  wallpaper ${label(s)}`);
+    }
+    // live: a rotation, resizes and a device-ratio change, checked after each step
+    const live = [
+        { start: { w: 390, h: 844, d: 3 }, view: 'float', steps: [[844, 390], [390, 844]] },
+        { start: { w: 820, h: 1180, d: 2 }, view: 'instrument', steps: [[1180, 820], [820, 1180]] },
+        { start: { w: 1920, h: 1080, d: 1 }, view: 'system', steps: [[3840, 2160], [1280, 720]], ratio: 2 },
+    ].filter(() => !ONLY || ONLY === 'live');
+    for (const l of live) {
+        const { ctx, page, errors } = await openWallpaper(l.start, l.view);
+        const steps = [...l.steps.map(([w, h]) => ({ w, h })), ...(l.ratio ? [{ w: l.steps.at(-1)[0], h: l.steps.at(-1)[1], d: l.ratio }] : [])];
+        let before = '';
+        for (const step of steps) {
+            if (step.d) await (await ctx.newCDPSession(page)).send('Emulation.setDeviceMetricsOverride', { width: step.w, height: step.h, deviceScaleFactor: step.d, mobile: false });
+            else await page.setViewportSize({ width: step.w, height: step.h });
+            await page.waitForTimeout(1800);
+            const r = await checkWallpaper(page, l.view, { ...l.start, ...step }, step.w, step.h);
+            checked++;
+            const tag = `live ${l.view} ${l.start.w}x${l.start.h} -> ${step.w}x${step.h}${step.d ? `@${step.d}` : ''}`;
+            console.error(`  ${tag}: canvas ${r.canvas.join('x')} scale ${r.k.toFixed(2)}${r.compact ? ' compact' : ''}`);
+            table.push({ screen: tag, stageScale: +r.k.toFixed(3), compact: r.compact, canvas: r.canvas.join('x'), megapixels: +((r.canvas[0] * r.canvas[1]) / 1e6).toFixed(2) });
+            if (step.d && r.canvas.join('x') === before) r.bad.push(`the canvas did not follow the device ratio (${before})`);
+            before = r.canvas.join('x');
+            if (r.bad.length || errors.length) problems.push({ screen: tag, view: l.view, bad: r.bad, errors });
+        }
+        await ctx.close();
+    }
+    await browser.close();
+    writeFileSync(path.join(dir, 'overlap.json'), JSON.stringify({ generated: new Date().toISOString(), table, problems }, null, 1));
+    console.log('\nscreen                                      scale compact  canvas      MP');
+    for (const t of table) console.log(`${t.screen.padEnd(44)}${String(t.stageScale).padEnd(6)}${String(t.compact).padEnd(9)}${t.canvas.padEnd(12)}${t.megapixels}`);
+    for (const p of problems.slice(0, 30)) console.log(`PROBLEM ${p.screen} ${p.view}: ${[...p.bad, ...p.errors].join(' | ').slice(0, 260)}`);
+    console.log(`\n${checked} wallpaper pages checked, ${problems.length} with problems; the Sun's glow over text in ${glows} (the renderer dims it).`);
+    process.exit(problems.length ? 1 : 0);
+}
+
 await browser.close();
 
 writeFileSync(path.join(OUT, ONLY ? `overlap-${ONLY}.json` : 'overlap.json'), JSON.stringify({ generated: new Date().toISOString(), results, approach: approachRows, problems }, null, 1));

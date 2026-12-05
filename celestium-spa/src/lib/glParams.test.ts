@@ -132,3 +132,61 @@ describe('parseGlParams', () => {
         expect(parseGlParams('?gl=1&frame=sideways').frameSet).toBe(false);
     });
 });
+
+describe('wallpaper mode (?wallpaper=1)', () => {
+    const ALL = ['float', 'stand', 'dial', 'mysky', 'system', 'instrument'];
+
+    it('is off without the flag, whatever else is there', () => {
+        for (const s of ['?gl=1', '?gl=1&wallpaper=0', '?gl=1&wallpaper=true', '?gl=1&every=20&views=float']) expect(parseGlParams(s).wallpaper).toBe(false);
+    });
+
+    it('shows every view a minute by default', () => {
+        const p = parseGlParams('?gl=1&wallpaper=1');
+        expect(p.wallpaper).toBe(true);
+        expect(p.everyMs).toBe(60_000);
+        expect(p.views).toEqual(ALL);
+    });
+
+    it('reads every= in seconds, at least 10 and at most a day', () => {
+        const every = (v: string) => parseGlParams(`?gl=1&wallpaper=1&every=${v}`).everyMs;
+        expect(every('90')).toBe(90_000);
+        expect(every('12.5')).toBe(12_500);
+        expect(every('5')).toBe(10_000);
+        expect(every('0')).toBe(10_000);
+        expect(every('abc')).toBe(60_000);
+        expect(every('')).toBe(60_000);
+        expect(every('1e9')).toBe(86_400_000);
+    });
+
+    it('narrows to the views= named, ignoring unknown names and repeats; none known means all', () => {
+        const views = (v: string) => parseGlParams(`?gl=1&wallpaper=1&views=${v}`).views;
+        expect(views('float,system')).toEqual(['float', 'system']);
+        expect(views('Instrument,%20mysky,mysky,bogus')).toEqual(['mysky', 'instrument']);
+        expect(views('dial')).toEqual(['dial']);
+        expect(views('bogus')).toEqual(ALL);
+        expect(views('')).toEqual(ALL);
+    });
+
+    it('shows real time with no ignition and no auto tour, whatever the other switches say', () => {
+        const p = parseGlParams('?gl=1&wallpaper=1&t=2027-01-06T11:00:00Z&intro=1&tour=1&lat=-33.9&lon=151.2');
+        expect(p.fixedMs).toBeNull();
+        expect(p.intro).toBe('never');
+        expect(p.tour).toBe(false);
+        expect([p.lat, p.lon]).toEqual([-33.9, 151.2]);
+    });
+
+    it('reads safe=top,right,bottom,left in px, and nothing else', () => {
+        const safe = (v: string) => parseGlParams(`?gl=1&wallpaper=1&safe=${v}`).safe;
+        expect(safe('0,0,48,0')).toEqual({ top: 0, right: 0, bottom: 48, left: 0 });
+        expect(safe('25,80,64,0')).toEqual({ top: 25, right: 80, bottom: 64, left: 0 });
+        for (const v of ['48', '0,0,48', '0,0,-1,0', 'a,b,c,d', '']) expect(safe(v)).toBeNull();
+        expect(parseGlParams('?gl=1&safe=0,0,48,0').safe).toBeNull();      // only a wallpaper has margins to keep
+    });
+
+    it('still marks the page a wallpaper where the GPU sky is off, so the 2D sky shows no controls either', () => {
+        const p = parseGlParams('?wallpaper=1&lat=10');
+        expect(p.enabled).toBe(false);
+        expect(p.wallpaper).toBe(true);
+        expect(p.lat).toBe(DEFAULT_LAT);
+    });
+});

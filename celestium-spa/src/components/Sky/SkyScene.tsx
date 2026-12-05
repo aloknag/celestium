@@ -11,6 +11,9 @@ import type { SkyMode } from '../../lib/skyClock';
 import { buildStarfield, starCount } from '../../lib/starfield';
 import type { Starfield } from '../../lib/starfield';
 import { parseGlParams } from '../../lib/glParams';
+import { frameDue, WALLPAPER_FRAME_MS } from '../../lib/skyPacer';
+import type { WallpaperKit } from '../../lib/wallpaperKit';
+import { budgetRatio, screenScale } from '../../lib/wallpaperStage';
 import type { GlHandle } from '../../gl';
 import type { Stage } from '../../gl/stage';
 import type { MutableRefObject } from 'react';
@@ -67,7 +70,9 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl, instrument = fa
         let disposed = false;
         const glCanvas = glCanvasRef.current;
         const fixedMs = glParams.enabled ? glParams.fixedMs : null;   // ?t= freezes model time for deterministic stills
-        const fallback = (reason: string) => {
+        let kit: WallpaperKit | undefined;                            // ?wallpaper=1: its own chunk (lib/wallpaperKit.ts)
+        let cancelRetry: (() => void) | undefined;
+        const fallback = (reason: string, slow = false) => {
             glState = 'failed';
             if (glCanvas) glCanvas.style.display = 'none';
             gl?.dispose();
@@ -75,16 +80,24 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl, instrument = fa
             if (glControl) glControl.current = null;
             onGl?.(false);
             console.info(`Sky: GPU renderer off (${reason}), using Canvas 2D`);
+            // A wallpaper runs for days: after a slow moment it tries the GPU sky again (lib/wallpaperRetry.ts).
+            if (slow && kit) cancelRetry = kit.retryLater(() => {
+                glState = 'loading';
+                glStarted = false;
+                if (glCanvas) Object.assign(glCanvas.style, { display: '', opacity: '' });
+            });
         };
         const startGl = async () => {
             if (!glCanvas) return;
             try {
-                const { createGlRenderer } = await import('../../gl');
+                const [{ createGlRenderer }, loaded] = await Promise.all([import('../../gl'), glParams.wallpaper ? import('../../gl/wallpaper').then(m => m.wallpaperKit) : undefined]);
                 if (disposed) return;
+                kit = loaded;
                 const handle = await createGlRenderer({
                     canvas: glCanvas,
                     host: glCanvas.parentElement ?? document.body,
                     params: glParams,
+                    wallpaper: kit,
                     onFallback: fallback,
                     onReady: () => { if (glState === 'loading') { glState = 'dip'; dipAt = performance.now(); } },
                 });
@@ -92,7 +105,7 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl, instrument = fa
                 if (disposed || glState === 'failed') { handle.dispose(); return; }
                 gl = handle;
                 if (glControl) glControl.current = handle;
-                gl.resize(w, h, window.devicePixelRatio || 1);
+                gl.resize(w, h, ratio());
                 if (stageRef?.current) gl.setStage(stageRef.current);
             } catch (e) {
                 console.warn('Sky: GPU renderer failed to load', e);
@@ -104,11 +117,14 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl, instrument = fa
         let field: Starfield = { stars: [], haze: [] };
         let layout = { cx: 0, cy: 0, rz: 0 };                                          // dial centre and radius
         let lastDraw: Omit<SkyFrame, 'starfield' | 'cx' | 'cy' | 'rz'> | null = null;  // lets a resize repaint at once
+        // The wallpaper's page is scaled up (lib/wallpaperStage.ts): measure it unscaled, and draw for its device pixels.
+        const wallpaper = glParams.wallpaper;
+        const ratio = () => (window.devicePixelRatio || 1) * (wallpaper ? screenScale(window.innerWidth, window.innerHeight) : 1);
         const resize = () => {
-            const rect = canvas.getBoundingClientRect();
-            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const rect = wallpaper ? { width: canvas.offsetWidth, height: canvas.offsetHeight } : canvas.getBoundingClientRect();
             w = Math.max(1, Math.round(rect.width));
             h = Math.max(1, Math.round(rect.height));
+            const dpr = wallpaper ? budgetRatio(w, h, Math.min(ratio(), 2)) : Math.min(window.devicePixelRatio || 1, 2);
             canvas.width = Math.round(w * dpr);
             canvas.height = Math.round(h * dpr);
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -116,7 +132,7 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl, instrument = fa
             const n = starCount(w, h);
             field = { stars: fullField.stars.slice(0, n), haze: fullField.haze.slice(0, Math.round(n * 0.7)) };
             layout = dialLayout(w, h);
-            gl?.resize(w, h, window.devicePixelRatio || 1);
+            gl?.resize(w, h, ratio());
             // Resizing the bitmap clears it, and the next rAF runs after this frame is painted:
             // repaint now, or every resize (window drag, mobile address bar) flashes a blank frame.
             if (lastDraw) drawSky(ctx, { w, h }, { ...lastDraw, ...layout, starfield: field });
@@ -124,7 +140,12 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl, instrument = fa
         const ro = new ResizeObserver(resize);
         ro.observe(canvas);
         resize();
+        // A wallpaper moved to another monitor: the window or the device ratio can change while its stage, which the
+        // observer watches, keeps its size. Compared on each frame drawn (not every change fires an event).
+        const windowNow = () => `${window.innerWidth}x${window.innerHeight}@${window.devicePixelRatio}`;
+        let windowSeen = windowNow();
 
+        const capMs = glParams.wallpaper ? WALLPAPER_FRAME_MS : 0;                     // the wallpaper draws at most 30 a second
         const skyOnGpu = memoByTime(skyAt);                                            // once the GPU draws the sky, Sun and Moon are asked for only every quarter second
         let raf = 0;
         let last = performance.now();
@@ -138,7 +159,9 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl, instrument = fa
 
         const frame = (ts: number) => {
             const dtMs = ts - last;
+            if (!frameDue(dtMs, capMs)) { raf = requestAnimationFrame(frame); return; }
             last = ts;
+            if (wallpaper && windowNow() !== windowSeen) { windowSeen = windowNow(); resize(); }
             const staged = instrumentRef.current;                  // the Instrument shows now, like its numbers
             const m = staged ? 'now' : modeRef.current;
             modelMs = stepModelTime(modelMs, dtMs, m, staged ? Date.now() : fixedMs ?? Date.now());
@@ -209,6 +232,7 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl, instrument = fa
 
         return () => {
             disposed = true;
+            cancelRetry?.();
             cancelAnimationFrame(raf);
             ro.disconnect();
             gl?.dispose();
