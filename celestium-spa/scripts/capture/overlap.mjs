@@ -305,6 +305,7 @@ if (ASKED.includes('instrument') && !APPROACH_ONLY && !WALLPAPER) {
 const SCREENS = [
     [1920, 1080, 1], [2560, 1440, 1], [3840, 2160, 1], [3840, 2160, 1.5], [5120, 1440, 1], [1440, 900, 2], [1512, 982, 2], [2560, 1440, 2],
     [820, 1180, 2], [1180, 820, 2], [1024, 1366, 2], [390, 844, 3], [430, 932, 3], [375, 667, 2], [360, 800, 3], [412, 915, 2.625], [844, 390, 3],
+    [911, 512, 1.5],                                                                            // a small laptop at 150 %
 ].map(([w, h, d]) => ({ w, h, d })).concat([
     { w: 1920, h: 1080, d: 1, tag: 'taskbar', taskbar: 48 },                                    // screen.availHeight, detected
     { w: 390, h: 844, d: 3, tag: 'notch', notch: { top: 47, bottom: 34 } },                       // env(safe-area-inset-*)

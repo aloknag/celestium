@@ -57,10 +57,11 @@ export function InstrumentPage({ scene }: { scene: SceneLink }): ReactElement {
     const wide = useMedia(WIDE);
     const landscape = useMedia(SIDE);
     // The wallpaper (?wallpaper=1): no controls, links or hints (gl.css), its own margins, and nothing that needs a tap:
-    // on a phone or a short screen only the coordinate line over the dial, on a tablet the panels open under it.
+    // on a phone, or a short screen too narrow for three columns, only the coordinate line over the dial; on a tablet held
+    // upright the panels open under it.
     const [{ wallpaper }] = useState(() => parseGlParams(window.location.search));
     const screen = scene.wallpaper;
-    const layout = screen ? (screen.compact ? 'glance' : wide ? 'wide' : 'grid') : wide ? 'wide' : landscape ? 'side' : 'tall';
+    const layout = screen ? (screen.compact || (!wide && landscape) ? 'glance' : wide ? 'wide' : 'grid') : wide ? 'wide' : landscape ? 'side' : 'tall';
     const reduced = useReducedMotion() ?? false;
     const [focus, setFocus] = useState<SymbolKey | null>(null);
     const { search } = useLocation();
