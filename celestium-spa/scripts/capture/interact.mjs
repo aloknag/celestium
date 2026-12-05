@@ -1,13 +1,14 @@
 // Interaction checks for the GPU landing, driven through Edge with real pointer events, plus the frames for the
 // evidence sheets: scrub (8 frames while dragging the Earth, then the snap back), tilt (the Dial-to-Stand orbit),
 // the ignition (a frame every 350 ms), the frame chips, double-tap reset, the planets (Wave B: where they are, the Menu's
-// Wanderers, the highlight, YEAR, mirrored, keyboard, a phone), My Sky (Wave C), System (Wave D), reduced motion, and the Instrument (Wave E): its values and, over the sky, its dial. Wallpaper mode (?wallpaper=1) and its retry after a slow moment last.
+// Wanderers, the highlight, YEAR, mirrored, keyboard, a phone), My Sky (Wave C), System (Wave D), reduced motion, and the Instrument (Wave E): its values (the old HUD's, pinned in src/gl/instrument/hooks.golden.json) and, over the sky, its dial. Wallpaper mode (?wallpaper=1) and its retry after a slow moment last.
 //   node scripts/capture/interact.mjs [--base http://localhost:5199] [--out ../docs/capture/t6] [--only ignition,scrub,tilt,frozen,menu,keys,tour,moon,credits,planets,title,mysky,system,reduced,instrument,stage,wallpaper,retry]
 // Prints PASS / FAIL per check and exits 1 if any failed. Stills go to the out folder (gitignored).
 import { chromium } from 'playwright-core';
 import * as Astronomy from 'astronomy-engine';
 import path from 'node:path';
-import { mkdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : d; };
@@ -1169,7 +1170,7 @@ if (want('reduced')) {
     await ctx.close();
 }
 
-// ---- the Instrument (Wave E): /cosmos?gl=1 and /help?gl=1 against the old pages, focus, layout, links ------------
+// ---- the Instrument (Wave E): its values and the manifesto's words against the old pages', focus, layout, links ----
 async function pageAt(path, { w = 1280, h = 800, at = null, reduced = false, touch = false, geo = null } = {}) {
     const ctx = await browser.newContext({
         viewport: { width: w, height: h }, timezoneId: 'Europe/Paris', reducedMotion: reduced ? 'reduce' : 'no-preference',
@@ -1189,26 +1190,15 @@ async function pageAt(path, { w = 1280, h = 800, at = null, reduced = false, tou
 }
 const HOME = { latitude: 48.8566, longitude: 2.3522 };
 
-// What the old page (components/HUD/*, pages/Dashboard.tsx) shows.
-const readOld = (page) => page.evaluate(() => {
-    const header = document.querySelector('header');
-    const [side, right] = document.querySelectorAll('.panel-glass');
-    const after = (root, label) => [...root.querySelectorAll('span')].find((s) => s.textContent === label)?.nextElementSibling?.textContent ?? null;
-    const footer = document.querySelector('footer');
-    return {
-        line: header.querySelector('h1 + div').textContent.replace(/\s+/g, ''),
-        countdown: /\[(\d.*?)\]/.exec(header.textContent)?.[1] ?? null,
-        sector: side.querySelector('.text-2xl').textContent,
-        season: side.querySelector('.text-2xl').nextElementSibling.textContent,
-        mode: [...side.querySelectorAll('button')].map((b) => b.textContent).find((t) => t === 'ISO' || t === 'SOLAR'),
-        lat: after(side, 'LAT:'), lon: after(side, 'LON:'),
-        eventName: right.querySelector('.font-bold.glow-text')?.textContent ?? null,
-        tMinus: after(right, 'T-MINUS:'),
-        date: right.querySelector('.justify-end span')?.textContent ?? null,
-        status: footer.children[0].children[1].textContent,
-        tide: footer.children[2].children[1].textContent,
-    };
-});
+// The old HUD (pages/Dashboard.tsx, no longer routed) at fixed instants: what its own hooks return, written as it wrote
+// them (hooks.golden.test.ts checks the hooks against the same file).
+const GOLDEN = JSON.parse(readFileSync(new URL('../../src/gl/instrument/hooks.golden.json', import.meta.url), 'utf8'));
+const golden = (label) => GOLDEN.find((g) => g.label === label);
+// The words the old page made of them.
+function oldWords(g) {
+    const [lat, lon] = g.location.split(', '), [eventName, tMinus, date] = g.event.split(' | ');
+    return { line: g.godString.replace(/\s+/g, ''), countdown: g.countdown, sector: g.sector, season: g.season, mode: g.mode === 'TRUE_SOLAR' ? 'SOLAR' : 'ISO', lat, lon, eventName, tMinus, date, status: g.status, tide: g.tide };
+}
 const readNew = (page) => page.evaluate(() => {
     const v = (k) => document.querySelector(`[data-instrument] [data-value="${k}"]`)?.textContent ?? null;
     const [a, o, al, l, r] = [...document.querySelectorAll('[data-symbol]')].map((b) => b.querySelector('span').textContent.replace(/\s+/g, ''));
@@ -1237,34 +1227,35 @@ function inNewWords(o) {
         phase: `Phase ${lambda} of 29`,
     };
 }
-// One instant on both pages, optionally after choosing TRUE_SOLAR (with a location, or refused).
-async function bothPages(label, at, solar = null) {
-    const geo = solar === 'granted' ? HOME : null;
-    const old = await pageAt('/cosmos', { at, geo });
-    const now = await pageAt('/cosmos?gl=1', { at, geo });
-    // the digits finish rolling only once the GPU sky has loaded (a busy first second)
-    await now.page.waitForSelector('[data-instrument][data-sky-up="1"]', { timeout: 60000 });
-    await wait(old.page, 1500);
-    await wait(now.page, 1500);
-    if (solar) {
-        await old.page.getByRole('button', { name: 'ISO', exact: true }).click();
-        await now.page.click('[data-mode="TRUE_SOLAR"]');
-        await wait(old.page, 1500);
+// One pinned instant on the Instrument over the sky and on its flat dial (?gl=0), after choosing TRUE_SOLAR if the pin
+// asks for it (with a location, or refused). Returns the page over the sky, left open, and its values.
+async function atGolden(label) {
+    const { at, solar, page: pinned } = golden(label);
+    const expected = inNewWords(oldWords(pinned));
+    let sky;
+    for (const [look, path] of [['over the sky', '/cosmos'], ['flat dial', '/cosmos?gl=0']]) {
+        const now = await pageAt(path, { at, geo: solar === 'granted' ? HOME : null });
+        // the digits finish rolling only once the GPU sky has loaded (a busy first second)
+        await now.page.waitForSelector(look === 'flat dial' ? '[data-instrument]' : '[data-instrument][data-sky-up="1"]', { timeout: 60000 });
         await wait(now.page, 1500);
+        if (solar) {
+            await now.page.click('[data-mode="TRUE_SOLAR"]');
+            await wait(now.page, 1500);
+        }
+        const n = await readNew(now.page);
+        const wrong = Object.keys(expected).filter((k) => (k === 'phase' ? !n.phase?.startsWith(expected.phase) : n[k] !== expected[k]));
+        check(`golden ${label}, ${look}: every value is the old page's`, wrong.length === 0,
+            wrong.map((k) => `${k}: pinned ${JSON.stringify(expected[k])} shown ${JSON.stringify(n[k])}`).join('; ') || `${n.line} ${n.sector} ${n.status}`);
+        check(`golden ${label}, ${look}: no console errors`, now.errors.length === 0, now.errors.join(' | '));
+        if (look === 'over the sky') sky = { n, now };
+        else await now.ctx.close();
     }
-    const [o, n] = [await readOld(old.page), await readNew(now.page)];
-    const expected = inNewWords(o);
-    const wrong = Object.keys(expected).filter((k) => (k === 'phase' ? !n.phase?.startsWith(expected.phase) : n[k] !== expected[k]));
-    check(`golden ${label}: every value on the new page is the old page's`, wrong.length === 0,
-        wrong.map((k) => `${k}: old ${JSON.stringify(expected[k])} new ${JSON.stringify(n[k])}`).join('; ') || `${o.line} ${o.sector} ${o.status}`);
-    check(`golden ${label}: no console errors`, old.errors.length + now.errors.length === 0, [...old.errors, ...now.errors].join(' | '));
-    await old.ctx.close();
-    return { o, n, now };
+    return sky;
 }
 
 if (want('instrument')) {
-    for (const [label, at] of [['spring', '2026-06-15T12:00:00Z'], ['late year', '2027-01-06T10:00:00Z'], ['Null Interval', '2027-03-17T00:00:00Z'], ['2031', '2031-07-01T00:00:00Z']]) {
-        const { now } = await bothPages(label, at);
+    for (const label of ['spring', 'late year', 'Null Interval', '2031']) {
+        const { now } = await atGolden(label);
         if (label === 'Null Interval') {
             const ring = await now.page.evaluate(() => ({ arc: !!document.querySelector('[data-dial] [data-arc]'), words: document.querySelector('[data-dial]').textContent.includes('NULL') }));
             check('Null Interval: the ring reads NULL and draws no arc', !ring.arc && ring.words, JSON.stringify(ring));
@@ -1273,13 +1264,13 @@ if (want('instrument')) {
         await now.ctx.close();
     }
     {
-        const { n, now } = await bothPages('TRUE_SOLAR', '2026-06-15T12:00:00Z', 'granted');
+        const { n, now } = await atGolden('TRUE_SOLAR');
         check('TRUE_SOLAR: the location is used', n.mode === 'True solar' && n.lat === '48.8566° N', `${n.mode} ${n.lat} ${n.lon} ${n.line}`);
         await now.page.screenshot({ path: path.join(OUT, 'instrument-true-solar.png') });
         await now.ctx.close();
     }
     {
-        const { n, now } = await bothPages('eject', '2026-06-15T12:00:00Z', 'denied');
+        const { n, now } = await atGolden('eject');
         const says = await now.page.textContent('[data-value="location"]');
         check('eject: denied location returns to civil time and says so', n.mode === 'Civil' && says === 'Location denied: staying on civil time', `${n.mode}: ${says}`);
         await now.ctx.close();
@@ -1442,38 +1433,29 @@ if (want('instrument')) {
         await ctx.close();
     }
 
-    // Without ?gl=1 nothing changes: the old links, the old pages, and the new code is never requested.
-    {
-        for (const route of ['/', '/cosmos', '/help']) {
-            const { ctx, page, requests } = await pageAt(route);
-            await wait(page, 800);
-            let links = '';
-            if (route === '/') {
-                await page.click('[data-sky="menu-button"]');
-                links = await page.evaluate(() => [...document.querySelectorAll('#sky-menu a')].map((a) => a.getAttribute('href')).join(' '));
-            }
-            const loaded = requests.filter((u) => /\/assets\/(pages|glSettings)/.test(u) || /\/(tex|data)\//.test(u));
-            const fresh = await page.locator('[data-instrument], [data-manifesto]').count();
-            check(`default ${route}: the old page, no lazy chunk${route === '/' ? ', the old Menu links' : ''}`, loaded.length === 0 && fresh === 0 && (route !== '/' || links === '/cosmos /help'), `${loaded.join(' ')} ${links}`);
-            await ctx.close();
-        }
+    // ?gl=0 draws no GPU sky anywhere, so asks for no texture or star (the links and the moves: switch.mjs).
+    for (const [route, there] of [['/', '[data-sky="menu-button"]'], ['/cosmos', '[data-instrument]'], ['/help', '[data-manifesto]']]) {
+        const { ctx, page, requests, errors } = await pageAt(`${route}?gl=0`);
+        await page.waitForSelector(there, { timeout: 15000 });
+        await wait(page, 1500);
+        const asked = requests.filter((u) => /\/(tex|data)\//.test(u));
+        const gpu = await page.locator('canvas[data-sky="gl"]').count();
+        check(`?gl=0 ${route}: no GPU sky, no texture or star asked for`, asked.length === 0 && gpu === 0 && errors.length === 0, `${gpu} GPU canvas ${asked.join(' ')} ${errors.join(' | ')}`);
+        await ctx.close();
     }
 
-    // The Manifesto says exactly what the old page says.
+    // The Manifesto says what the old page (pages/Help.tsx, no longer routed) said: its words, spaces and links aside.
     {
-        const words = async (path_) => {
-            const { ctx, page } = await pageAt(path_);
-            await wait(page, 600);
-            const text = await page.evaluate(() => ['header', 'main', 'footer'].map((tag) => {
-                const el = document.querySelector(tag).cloneNode(true);
-                el.querySelectorAll('a').forEach((a) => a.parentElement.remove());      // the way back is the page's chrome, not its words
-                return el.textContent.replace(/\s+/g, '');
-            }).join(''));
-            await ctx.close();
-            return text;
-        };
-        const [a, b] = [await words('/help'), await words('/help?gl=1')];
-        check('manifesto: the same words as the old page', a === b && a.length > 1200, a === b ? `${a.length} characters` : `old ${a.slice(0, 80)} / new ${b.slice(0, 80)}`);
+        const { ctx, page } = await pageAt('/help');
+        await page.waitForSelector('[data-manifesto]');
+        const text = await page.evaluate(() => ['header', 'main', 'footer'].map((tag) => {
+            const el = document.querySelector(tag).cloneNode(true);
+            el.querySelectorAll('a').forEach((a) => a.parentElement.remove());      // the way back is the page's chrome, not its words
+            return el.textContent.replace(/\s+/g, '');
+        }).join(''));
+        const hash = createHash('sha256').update(text).digest('hex');
+        check('manifesto: the same words as the old page', hash === '0aa2083f8aeeb54cef813c6db7333367b4e55bce1baded0cc0c6c9f2363431f4', `${text.length} characters, sha256 ${hash.slice(0, 16)}`);
+        await ctx.close();
     }
 }
 
@@ -1526,7 +1508,8 @@ if (want('stage')) {
         const fr = (await glb(page)).stage.focus;
         await page.screenshot({ path: path.join(OUT, 'stage-rho.png') });
         check('stage: focusing a symbol tells the sky (α, then ρ)', fa === 'alpha' && fr === 'rho', `${fa} ${fr}`);
-        check('stage: the textures and stars came once', requests.filter((u) => /\/tex\/.*(earth-day|earthDay)/i.test(u)).length <= 1, `${requests.filter((u) => /\/(tex|data)\//.test(u)).length} asset requests`);
+        const assets = requests.filter((u) => /\/(tex|data)\//.test(u));              // the 2K map can come before the 4K one
+        check('stage: no texture or star file is asked for twice', assets.length > 0 && new Set(assets).size === assets.length, `${assets.length} asset requests`);
         check('stage: no console errors', errors.length === 0, errors.join(' | '));
         await ctx.close();
     }

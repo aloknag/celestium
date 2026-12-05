@@ -1,5 +1,6 @@
 // The Instrument shows the old HUD's numbers. This runs the old page's own hooks, composed as pages/Dashboard.tsx
-// composes them, at fixed instants and pins what they return. Values are written as the old page formats them.
+// composes them, at fixed instants and checks what they return against hooks.golden.json, written as the old page
+// formats them. scripts/capture/interact.mjs compares the new page's words with the same file.
 import { act, createElement, useLayoutEffect } from 'react';
 import { Settings } from 'luxon';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +9,7 @@ import { useCelestium } from '../../hooks/useCelestium';
 import { useConstellation } from '../../hooks/useConstellation';
 import { useCosmicEvent } from '../../hooks/useCosmicEvent';
 import { useStore } from '../../store/store';
+import goldenRaw from './hooks.golden.json?raw';
 
 const ZONE = 'Europe/Paris';
 const PARIS = { latitude: 48.8566, longitude: 2.3522 };
@@ -104,106 +106,11 @@ function onTheOldPage(hud: Hud) {
     };
 }
 
+interface Golden { label: string; name: string; at: string; solar?: Location; page: ReturnType<typeof onTheOldPage> }
+const GOLDEN = JSON.parse(goldenRaw) as Golden[];
+
 describe('the old HUD at fixed instants', () => {
-    it('in spring, on civil time', async () => {
-        expect(onTheOldPage(await readHud('2026-06-15T12:00:00Z'))).toMatchInlineSnapshot(`
-          {
-            "arc": "86.885",
-            "countdown": null,
-            "event": "PERIGEE SYZYGY (SUPERMOON) | NOW | CURRENTLY VISIBLE",
-            "godString": "175k :: 358° . 086 . 00 | 210.000°",
-            "location": "---.----, ---.----",
-            "mode": "STANDARD",
-            "season": "Spring (Growth)",
-            "sector": "TAURUS",
-            "status": "KINETIC YEAR",
-            "tide": "High (Spring Tides)",
-          }
-        `);
-    });
-
-    it('late in the year', async () => {
-        expect(onTheOldPage(await readHud('2027-01-06T10:00:00Z'))).toMatchInlineSnapshot(`
-          {
-            "arc": "291.801",
-            "countdown": null,
-            "event": "APOGEE SYZYGY (MICROMOON) | NOW | CURRENTLY VISIBLE",
-            "godString": "175k :: 358° . 291 . 28 | 165.000°",
-            "location": "---.----, ---.----",
-            "mode": "STANDARD",
-            "season": "Winter (Dormancy)",
-            "sector": "SAGITTARIUS",
-            "status": "KINETIC YEAR",
-            "tide": "High (Spring Tides)",
-          }
-        `);
-    });
-
-    it('inside the Null Interval', async () => {
-        expect(onTheOldPage(await readHud('2027-03-17T00:00:00Z'))).toMatchInlineSnapshot(`
-          {
-            "arc": null,
-            "countdown": "3d 20h 25m 0s",
-            "event": "VERNAL EQUINOX | 3 DAYS | Mar 20, 2027 21:24",
-            "godString": "175k :: 358° . NULL . 09 | 15.000°",
-            "location": "---.----, ---.----",
-            "mode": "STANDARD",
-            "season": "Calibration",
-            "sector": "UNKNOWN SECTOR",
-            "status": "NULL INTERVAL",
-            "tide": "Moderate (Neap Tides)",
-          }
-        `);
-    });
-
-    it('past the old end of the equinox table', async () => {
-        expect(onTheOldPage(await readHud('2031-07-01T00:00:00Z'))).toMatchInlineSnapshot(`
-          {
-            "arc": "102.180",
-            "countdown": null,
-            "event": "AUTUMNAL EQUINOX | 84 DAYS | Sep 23, 2031 07:15",
-            "godString": "175k :: 358° . 102 . 10 | 30.000°",
-            "location": "---.----, ---.----",
-            "mode": "STANDARD",
-            "season": "Summer (Ascension)",
-            "sector": "GEMINI",
-            "status": "KINETIC YEAR",
-            "tide": "Moderate (Neap Tides)",
-          }
-        `);
-    });
-
-    it('in TRUE_SOLAR with a location', async () => {
-        expect(onTheOldPage(await readHud('2026-06-15T12:00:00Z', { trueSolar: 'granted' }))).toMatchInlineSnapshot(`
-          {
-            "arc": "86.885",
-            "countdown": null,
-            "event": "PERIGEE SYZYGY (SUPERMOON) | NOW | CURRENTLY VISIBLE",
-            "godString": "175k :: 358° . 086 . 00 | 181.908°",
-            "location": "48.8566, 2.3522",
-            "mode": "TRUE_SOLAR",
-            "season": "Spring (Growth)",
-            "sector": "TAURUS",
-            "status": "KINETIC YEAR",
-            "tide": "High (Spring Tides)",
-          }
-        `);
-    });
-
-    it('ejects from TRUE_SOLAR when location is denied', async () => {
-        expect(onTheOldPage(await readHud('2026-06-15T12:00:00Z', { trueSolar: 'denied' }))).toMatchInlineSnapshot(`
-          {
-            "arc": "86.885",
-            "countdown": null,
-            "event": "PERIGEE SYZYGY (SUPERMOON) | NOW | CURRENTLY VISIBLE",
-            "godString": "175k :: 358° . 086 . 00 | 210.000°",
-            "location": "---.----, ---.----",
-            "mode": "STANDARD",
-            "season": "Spring (Growth)",
-            "sector": "TAURUS",
-            "status": "KINETIC YEAR",
-            "tide": "High (Spring Tides)",
-          }
-        `);
+    it.each(GOLDEN)('$name', async ({ at, solar, page }) => {
+        expect(onTheOldPage(await readHud(at, { trueSolar: solar }))).toStrictEqual(page);
     });
 });

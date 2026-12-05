@@ -1,0 +1,106 @@
+[
+  {
+    "label": "spring",
+    "name": "in spring, on civil time",
+    "at": "2026-06-15T12:00:00Z",
+    "page": {
+      "arc": "86.885",
+      "countdown": null,
+      "event": "PERIGEE SYZYGY (SUPERMOON) | NOW | CURRENTLY VISIBLE",
+      "godString": "175k :: 358° . 086 . 00 | 210.000°",
+      "location": "---.----, ---.----",
+      "mode": "STANDARD",
+      "season": "Spring (Growth)",
+      "sector": "TAURUS",
+      "status": "KINETIC YEAR",
+      "tide": "High (Spring Tides)"
+    }
+  },
+  {
+    "label": "late year",
+    "name": "late in the year",
+    "at": "2027-01-06T10:00:00Z",
+    "page": {
+      "arc": "291.801",
+      "countdown": null,
+      "event": "APOGEE SYZYGY (MICROMOON) | NOW | CURRENTLY VISIBLE",
+      "godString": "175k :: 358° . 291 . 28 | 165.000°",
+      "location": "---.----, ---.----",
+      "mode": "STANDARD",
+      "season": "Winter (Dormancy)",
+      "sector": "SAGITTARIUS",
+      "status": "KINETIC YEAR",
+      "tide": "High (Spring Tides)"
+    }
+  },
+  {
+    "label": "Null Interval",
+    "name": "inside the Null Interval",
+    "at": "2027-03-17T00:00:00Z",
+    "page": {
+      "arc": null,
+      "countdown": "3d 20h 25m 0s",
+      "event": "VERNAL EQUINOX | 3 DAYS | Mar 20, 2027 21:24",
+      "godString": "175k :: 358° . NULL . 09 | 15.000°",
+      "location": "---.----, ---.----",
+      "mode": "STANDARD",
+      "season": "Calibration",
+      "sector": "UNKNOWN SECTOR",
+      "status": "NULL INTERVAL",
+      "tide": "Moderate (Neap Tides)"
+    }
+  },
+  {
+    "label": "2031",
+    "name": "past the old end of the equinox table",
+    "at": "2031-07-01T00:00:00Z",
+    "page": {
+      "arc": "102.180",
+      "countdown": null,
+      "event": "AUTUMNAL EQUINOX | 84 DAYS | Sep 23, 2031 07:15",
+      "godString": "175k :: 358° . 102 . 10 | 30.000°",
+      "location": "---.----, ---.----",
+      "mode": "STANDARD",
+      "season": "Summer (Ascension)",
+      "sector": "GEMINI",
+      "status": "KINETIC YEAR",
+      "tide": "Moderate (Neap Tides)"
+    }
+  },
+  {
+    "label": "TRUE_SOLAR",
+    "name": "in TRUE_SOLAR with a location",
+    "at": "2026-06-15T12:00:00Z",
+    "solar": "granted",
+    "page": {
+      "arc": "86.885",
+      "countdown": null,
+      "event": "PERIGEE SYZYGY (SUPERMOON) | NOW | CURRENTLY VISIBLE",
+      "godString": "175k :: 358° . 086 . 00 | 181.908°",
+      "location": "48.8566, 2.3522",
+      "mode": "TRUE_SOLAR",
+      "season": "Spring (Growth)",
+      "sector": "TAURUS",
+      "status": "KINETIC YEAR",
+      "tide": "High (Spring Tides)"
+    }
+  },
+  {
+    "label": "eject",
+    "name": "ejects from TRUE_SOLAR when location is denied",
+    "at": "2026-06-15T12:00:00Z",
+    "solar": "denied",
+    "page": {
+      "arc": "86.885",
+      "countdown": null,
+      "event": "PERIGEE SYZYGY (SUPERMOON) | NOW | CURRENTLY VISIBLE",
+      "godString": "175k :: 358° . 086 . 00 | 210.000°",
+      "location": "---.----, ---.----",
+      "mode": "STANDARD",
+      "season": "Spring (Growth)",
+      "sector": "TAURUS",
+      "status": "KINETIC YEAR",
+      "tide": "High (Spring Tides)"
+    }
+  }
+]

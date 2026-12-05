@@ -1,6 +1,5 @@
-// Proof of the prepared switch (src/lib/glDefault.ts) turned ON, against a build of a copy with it flipped (not
-// committed): build it with  git archive HEAD celestium-spa | tar -x  somewhere, set GPU_BY_DEFAULT to true there,
-// link node_modules, vite build, and serve that dist:  vite preview --outDir <copy>/dist --port 5196
+// Proof of the switch (src/lib/glDefault.ts), on since 2026-12-05, against a build of the committed tree:
+//   node scripts/pwa/repro.mjs build HEAD <dir> switch ; npx vite preview --outDir <dir> --port 5196
 //   node scripts/capture/switch.mjs [--base http://localhost:5196]
 // Checks the default and ?gl=0 / ?gl=1 pages, the links, the early requests (also on a throttled link, where a
 // script-added preload used to lose the Earth map), and prints what a first visit to / fetches.
