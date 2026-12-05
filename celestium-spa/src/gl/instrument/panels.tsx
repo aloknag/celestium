@@ -30,7 +30,7 @@ function Section({ name, summary, wide, reduced, delay, children }: SectionProps
                     <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(o => !o)} className={`flex min-h-[48px] w-full items-center gap-4 text-left ${FOCUS}`}>
                         <span className="shrink-0">{name}</span>
                         <span className="ml-auto truncate text-night-text">{summary}</span>
-                        <svg data-control="gone" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" className={`shrink-0 ${open ? 'rotate-180' : ''}`}>
+                        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" className={`shrink-0 ${open ? 'rotate-180' : ''}`}>
                             <path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
                         </svg>
                     </button>

@@ -37,7 +37,7 @@ export function WallpaperOverlay({ snapshot, layout, pictures }: { snapshot: Sky
                         Celestium : <span>Live sky</span>
                     </div>
                 )}
-                <div style={{ fontSize: layout.clockPx }} className="whitespace-nowrap leading-none text-night-text">
+                <div style={{ fontSize: layout.clockPx }} className={`whitespace-nowrap text-night-text ${layout.compact ? 'leading-[1.25]' : 'leading-none'}`}>
                     <span>{clock ? clock.time : '--:--:--'}</span>
                     <span className="ml-[0.25em] text-[0.4em] text-night-dim">{clock ? clock.ampm : '--'}</span>
                 </div>

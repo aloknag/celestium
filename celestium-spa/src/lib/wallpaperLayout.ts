@@ -62,7 +62,7 @@ export function wallpaperLayout(w: number, h: number, insets: Insets): Wallpaper
         const sentencePx = sw < 380 ? 13 : 15;
         // the clock where the page's own layout has it: centred on a phone, top-left on a short, wide one
         const rw = Math.min(260, sw - 32), left = sw < SPEC.desktopMinW ? cx - rw / 2 : x0 + 20;
-        const readout = { x0: left, y0: y0 + 14, x1: left + rw, y1: y0 + 14 + clockPx };
+        const readout = { x0: left, y0: y0 + 10, x1: left + rw, y1: y0 + 10 + Math.ceil(clockPx * 1.25) };     // the digits' line is a quarter taller
         const width = Math.min(560, sw - 24), lines = width < 480 ? 3 : 2, bottom = y1 - 32;
         const sentence = { x0: cx - width / 2, y0: bottom - Math.ceil(lines * sentencePx * 1.7), x1: cx + width / 2, y1: bottom };
         const credit = { x0: x0 + 12, y0: y1 - 28, x1: x1 - 12, y1: y1 - 4 };
