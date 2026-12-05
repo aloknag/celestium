@@ -11,6 +11,11 @@ position). The conceptual spec lives in `philosophy.md`, `calendar.md`, and
 `README.md`; read these before touching domain logic, because the UI is a direct
 rendering of that spec.
 
+The product is three pages: `/` the sky itself (the Living Sky; with the GPU sky,
+five views of it), `/cosmos` the instrument that reads it as coordinates, `/help`
+the manifesto. The redone versions (GPU sky, Instrument, restyled Manifesto) are
+opt-in with `?gl=1` until the switch below makes them the default.
+
 ### The "God String" — the core coordinate vector
 
 Everything the app computes rolls up into one string assembled in
@@ -34,8 +39,9 @@ change at human timescales). Only α, λ, ρ are computed live.
 ## Architecture & data flow
 
 - `App.tsx` is a thin React Router shell: `/` → `Landing` (the Living Sky),
-  `/cosmos` → `Dashboard` (the HUD), `/help` → `Help`, `*` → redirect home. With `?gl=1`, `/` and `/cosmos` are one
-  page (the landing, with the Instrument over its sky) and `/help` is the restyled Manifesto: see The Instrument below.
+  `/cosmos` → `Dashboard` (the HUD), `/help` → `Help`, `*` → redirect home. On the new pages (`newPages()` in
+  `lib/glParams.ts`: `?gl=1`, or every visit once the switch is on), `/` and `/cosmos` are one page (the landing, with
+  the Instrument over its sky) and `/help` is the restyled Manifesto: see The Instrument and The switch below.
 - **`useCelestium()` (`src/hooks/useCelestium.ts`) is the orchestrator.** It
   composes the per-quantity hooks, wires geolocation into rotation, owns the
   ISO⇄TRUE_SOLAR mode toggle, and builds `godString` / `fullString`. Start here
@@ -79,10 +85,11 @@ change at human timescales). Only α, λ, ρ are computed live.
 ## GPU landing (`/?gl=1`, `src/gl/`)
 
 An opt-in raw-WebGL2 version of the Living Sky (spec `docs/prd/immersive-sky.md`, plan `docs/plans/immersive-sky.md`,
-waves `docs/roadmap.md`, numbers `docs/perf/`). Without `?gl=1` the route is the Canvas 2D landing above, unchanged: same
-DOM text, canvas count, requests and pixels.
+waves `docs/roadmap.md`, numbers `docs/perf/`). With the switch off, as committed, the route without `?gl=1` is the
+Canvas 2D landing above, unchanged: same DOM text, canvas count, requests and pixels.
 
-- **URL switches** (ignored without `gl=1`; parsed in `lib/glParams.ts`): `q=lite|standard|cinematic`,
+- **URL switches** (read only when the GPU sky is on: `gl=1`, or no `gl=0` once the switch is on; parsed in
+  `lib/glParams.ts`): `q=lite|standard|cinematic`,
   `frame=float|stand|dial|mysky|system` (pins the view, turns the auto tour off), `pitch=18..90`, `lat`/`lon` (the "you" pin, no
   geolocation prompt), `t=` (freeze model time), `cap=1` (with `t=`: no SIMULATED badge, for stills), `intro=0|1`,
   `hand=mirror|physical`, `tour=0|1`, `tourMs=idle,dwell`, `stand=near|far`, `faint=0`, `grid=1`, `perf=1`.
@@ -108,7 +115,15 @@ DOM text, canvas count, requests and pixels.
   A planet's sight line goes straight to it and then bends to the ring at the ephemeris longitude (squeezed distances would
   otherwise land it in the wrong constellation), and the words say so. Drag the Earth along its orbit (months; arrows a day),
   elsewhere to tilt and turn. The auto tour never goes there; instant under reduced motion; Mirrored does not apply.
-- **Guardrails.** Initial route at most +5 kB gzip over `main` (4.75 used): new code goes in the lazy chunk or a GL-only `lib/`
+- **The switch.** `GPU_BY_DEFAULT` in `lib/glDefault.ts` is the one place that decides whether the new pages are the
+  default; it is `false`. On: `/`, `/cosmos` and `/help` need no flag; `?gl=0` gives the Canvas 2D landing and the flat
+  instrument; the router's navigation setting follows; Rollup drops the old pages from the main chunk; and
+  `vite.config.ts` adds `vite-plugins/gpuPreload.ts`, a head script that preloads the GPU chunk and fetches the texture
+  manifest and Earth map early (`ask()` in `gl/assets.ts` takes them). Keep those two as `fetch()`: Chrome rejects a
+  `fetch()` that joins a script-added `<link rel=preload>` still downloading. Off, nothing changes. Test the on state with
+  `src/gl/switch.test.ts` and `scripts/capture/switch.mjs` (against a build with it on; the script's header says how);
+  the numbers for turning it on are in `docs/perf/wave-f-results.md`.
+- **Guardrails.** Initial route at most +5 kB gzip over `main` (4.74 used): new code goes in the lazy chunk or a GL-only `lib/`
   module, and Tailwind classes under `src/gl/**` in the lazy sheet `gl.css` (scoped under `.gl-root`, its own
   `tailwind.gl.config.cjs`; the main config excludes `src/gl/**`). No new runtime dependency, no third-party request,
   no binary asset without asking first. `astronomy-engine` is one module shared with the HUD: an export only the GL path calls
@@ -123,12 +138,12 @@ DOM text, canvas count, requests and pixels.
   5198 a build of `main`: `scripts/capture/regression.mjs`, `fallback.mjs`, `interact.mjs [--only name]`, `overlap.mjs`,
   `scripts/perf/fps-probe.mjs` (`--query`, `--hold`, `--click` for other views and moves), `scripts/perf/morph-fps.mjs`
   (the System move's frame rate), `scripts/perf/ignition-timing.mjs`; stills `scripts/capture/wave-a.mjs` to `wave-d.mjs`; the PWA reload
-  repro `scripts/pwa/repro.mjs`.
+  repro `scripts/pwa/repro.mjs`; the switch `scripts/capture/switch.mjs`.
 
 ## The Instrument (`/cosmos?gl=1`, `src/gl/instrument/`)
 
-The redone HUD (spec `docs/prd/instrument.md`, numbers `docs/perf/wave-e-results.md`). Without `?gl=1`, `/cosmos` and
-`/help` are the old pages, unchanged. Its numbers are the old page's, from the same hooks (`useCelestium`, composed as
+The redone HUD (spec `docs/prd/instrument.md`, numbers `docs/perf/wave-e-results.md`). Without `?gl=1` (switch off),
+`/cosmos` and `/help` are the old pages, unchanged. Its numbers are the old page's, from the same hooks (`useCelestium`, composed as
 before): pinned in `hooks.golden.test.ts` and compared page against page by `interact.mjs --only instrument`.
 
 - **One page with the landing.** `App.tsx` puts `/` and `/cosmos` under a layout route that renders `Landing`; the scene
@@ -145,8 +160,11 @@ before): pinned in `hooks.golden.test.ts` and compared page against page by `int
   fixed on top and the sections scroll under it. The coordinate line is one line from 320 px.
 - **ρ** changes several times a second: only the coordinate line and the dial's hand re-render with it; the panels are
   memoized on plain values (keep it that way). The line rolls its digits with CSS (`Rolling.tsx`), not `SlotCounter`:
-  keep per-frame JavaScript off a page that lies over the sky (it cost 15 fps on a throttled phone).
-- **Navigation.** With `?gl=1` the router renders navigations at once (`App.tsx`, `unstable_useTransitions={false}`) and
+  keep per-frame JavaScript off a page that lies over the sky (it cost 15 fps on a throttled phone). ρ's third decimal
+  snaps (`snap={1}`): rolling, it was always caught mid-roll and read as a damaged glyph.
+- **Motion** is CSS here (`ignite()` in `style.ts`, the keyframes in `gl.css`), not Framer Motion: Framer's work made the
+  entry frames long.
+- **Navigation.** With the GPU sky on, the router renders navigations at once (`App.tsx`, `unstable_useTransitions={false}`) and
   the layer loads without `lazy()`: a transition or a Suspense retry is time-sliced under the GPU sky and took half a
   second. The landing's Menu fetches the layer's chunk when opened (`gl/menu.tsx`).
 - **Look.** Night palette, `font-sky-*`, hairlines; no `celestium-*`, glow, grain or scanline (checked). The sky's Credits
@@ -205,7 +223,8 @@ against a running dev server (see checklist below).
   `.glow-text` utility in `src/index.css`.
 - Animation is Framer Motion only — match existing patterns in
   `components/common/SlotCounter.tsx` and `components/HUD/*`; don't add other
-  animation libs.
+  animation libs. The exception is the redone pages under `src/gl/`, which animate
+  with CSS (see The Instrument).
 - The Visualizer is SVG; keep geometry math inside the component and pass
   primitive props (`solarArc`, `rotation`, `lunarPhase`, `isNull`).
 - PWA is configured via `vite-plugin-pwa` in `vite.config.ts` (manifest +
@@ -231,5 +250,6 @@ After UI changes, verify the relevant subset:
 ## Tech stack
 
 React 19 + TypeScript + Vite 7, Tailwind 3, Zustand 5, React Router 7,
-Framer Motion, Luxon (time math), SunCalc + astronomy-engine (astronomy). PWA via
-vite-plugin-pwa. Deployed on Vercel (`vercel.json`).
+Framer Motion, Luxon (time math), SunCalc + astronomy-engine (astronomy), raw
+WebGL2 (GPU sky, no 3D library), Vitest. PWA via vite-plugin-pwa. Deployed on
+Vercel (`vercel.json`).
