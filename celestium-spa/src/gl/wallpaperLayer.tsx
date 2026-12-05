@@ -15,20 +15,26 @@ import { currentView, nextView } from './wallpaperOrder';
 import { WallpaperOverlay } from './wallpaperOverlay';
 import { useWallpaperScreen } from './wallpaperScreen';
 
-// While it is a wallpaper: the page may reach under a phone's notch (the layout keeps the words out of it), and its
-// manifest asks Add to Home Screen for a full screen in any orientation (public/wallpaper.webmanifest has no start_url,
-// so the home screen keeps this address). Put back when the wallpaper goes.
+// While it is a wallpaper: the page may reach under a phone's notch (the layout keeps the words out of it), no touch
+// zooms or pans it (inert alone does not stop the browser's own gestures), and its manifest asks Add to Home Screen for
+// a full screen in any orientation (public/wallpaper.webmanifest has no start_url, so the home screen keeps this
+// address). Put back when the wallpaper goes.
 function useWallpaperPage(): void {
     useEffect(() => {
         const viewport = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
         const manifest = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
         const content = viewport?.content, href = manifest?.getAttribute('href');
+        const html = document.documentElement.style, touch = html.touchAction, over = html.overscrollBehavior;
+        html.touchAction = 'none';
+        html.overscrollBehavior = 'none';
         if (viewport) viewport.content = `${content}, viewport-fit=cover`;
         manifest?.setAttribute('href', `${import.meta.env.BASE_URL}wallpaper.webmanifest`);
         window.dispatchEvent(new Event('resize'));                   // the notch's margins are readable now: lay out again
         return () => {
             if (viewport && content !== undefined) viewport.content = content;
             if (href) manifest?.setAttribute('href', href);
+            html.touchAction = touch;
+            html.overscrollBehavior = over;
         };
     }, []);
 }

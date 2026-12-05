@@ -40,15 +40,19 @@ const cdp = await ctx.newCDPSession(page);
 await page.goto(`${BASE}/?wallpaper=1&every=10&perf=1`, { waitUntil: 'load' });
 await page.waitForSelector('canvas[data-gl-ready="1"]', { timeout: 60000 });
 
-const view = () => page.evaluate(() => (location.pathname === '/cosmos' ? 'instrument'
-    : JSON.parse(document.querySelector('canvas[data-sky="gl"]')?.getAttribute('data-gl-bodies') ?? '{}').frame));
+// the view on screen; geometry still published from under the Instrument (just left) is not a view of its own
+const view = () => page.evaluate(() => {
+    if (location.pathname === '/cosmos') return 'instrument';
+    const b = JSON.parse(document.querySelector('canvas[data-sky="gl"]')?.getAttribute('data-gl-bodies') ?? '{}');
+    return b.stage?.on ? 'loading' : b.frame ?? 'loading';
+});
 const seen = new Map();
 const rounds = [];
 const end = Date.now() + MINUTES * 60_000;
 let was = '';
 while (Date.now() < end) {
     const v = await view();
-    if (v !== was) {
+    if (v !== was && v !== 'loading') {
         was = v;
         seen.set(v, (seen.get(v) ?? 0) + 1);
         if (v === 'float') {

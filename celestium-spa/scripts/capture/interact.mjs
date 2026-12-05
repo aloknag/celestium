@@ -1667,8 +1667,12 @@ if (want('wallpaper')) {
     const controls = (page) => page.evaluate(() => [...document.querySelectorAll('button, a[href], input, select')]
         .filter((e) => !e.hasAttribute('data-symbol') && getComputedStyle(e).visibility !== 'hidden' && e.getBoundingClientRect().width > 0)
         .map((e) => e.textContent.trim().slice(0, 20) || e.tagName));
-    const viewNow = (page) => page.evaluate(() => (location.pathname === '/cosmos' ? 'instrument'
-        : JSON.parse(document.querySelector('canvas[data-sky="gl"]')?.getAttribute('data-gl-bodies') ?? '{}').frame ?? 'loading'));
+    // the view on screen; geometry still published from under the Instrument (just left) is not a view of its own
+    const viewNow = (page) => page.evaluate(() => {
+        if (location.pathname === '/cosmos') return 'instrument';
+        const b = JSON.parse(document.querySelector('canvas[data-sky="gl"]')?.getAttribute('data-gl-bodies') ?? '{}');
+        return b.stage?.on ? 'loading' : b.frame ?? 'loading';
+    });
     const requestsOf = (page) => { const urls = []; page.on('request', (r) => urls.push(r.url())); return urls; };
 
     {   // without the flag nothing changes: the controls, the full frame rate, no wallpaper code
@@ -1773,6 +1777,28 @@ if (want('wallpaper')) {
         await wait(page, 2000);
         const b = await bodies(page), note = await page.locator('[data-sky="mysky-note"]').textContent();
         check('wallpaper: ?lat= and ?lon= place My Sky, and its words say so', b.lat === -33.87 && b.lon === 151.21 && /from your pin/.test(note), `${b.lat}, ${b.lon}: ${note}`);
+        await ctx.close();
+    }
+
+    {   // touch: a pinch or a swipe neither zooms nor moves it (inert alone does not stop the browser's own gestures)
+        const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true });
+        const page = await ctx.newPage();
+        await page.goto(`${BASE}/?wallpaper=1&views=float`, { waitUntil: 'load' });
+        await page.waitForSelector('canvas[data-gl-ready="1"]', { timeout: 60000 });
+        await wait(page, 1000);
+        const cdp = await ctx.newCDPSession(page);
+        const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+        await touch('touchStart', [[170, 420], [220, 420]]);
+        for (let i = 1; i <= 15; i++) { await touch('touchMove', [[170 - i * 9, 420], [220 + i * 9, 420]]); await wait(page, 16); }
+        await touch('touchEnd', []);
+        await wait(page, 500);
+        const scale = await page.evaluate(() => visualViewport.scale);
+        await touch('touchStart', [[195, 300]]);
+        for (let i = 1; i <= 15; i++) { await touch('touchMove', [[195, 300 - i * 15]]); await wait(page, 16); }
+        await touch('touchEnd', []);
+        await wait(page, 500);
+        const moved = await page.evaluate(() => Math.round(scrollY + visualViewport.offsetTop));
+        check('wallpaper, touch: a pinch and a swipe neither zoom nor move it', scale === 1 && moved === 0, `scale ${scale}, moved ${moved} px`);
         await ctx.close();
     }
 
