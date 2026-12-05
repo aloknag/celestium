@@ -1,5 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { DEFAULT_LAT, DEFAULT_LON, newPages, parseGlParams } from './glParams';
+
+// These check the switched-off behaviour; src/gl/switch.test.ts checks the default-on one (lib/glDefault.ts).
+vi.mock('./glDefault', () => ({ GPU_BY_DEFAULT: false }));
 
 describe('parseGlParams', () => {
     it('is disabled without the gl param, so the default landing is untouched', () => {

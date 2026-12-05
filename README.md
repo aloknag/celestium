@@ -22,7 +22,7 @@ It shows where the Earth is: first the sky itself, then an instrument that reads
 | `/cosmos` | **The instrument.** The coordinate vector below, live. |
 | `/help` | **The manifesto.** The reasoning and the science. |
 
-### The immersive sky (`?gl=1`, opt-in for now)
+### The immersive sky
 
 A WebGL2 rendering of the same sky, with the five naked-eye planets and five views:
 
@@ -32,9 +32,9 @@ A WebGL2 rendering of the same sky, with the five naked-eye planets and five vie
 
 Drag the Earth to turn time; let go and it eases back to now. Keys: ← → turn time, Space holds the moment, N returns to now, M opens the menu, Shift + arrows look around in My Sky and System.
 
-With `?gl=1`, `/cosmos` is the redone instrument laid over that same sky: the coordinate line, the calendar arc beside the true Sun, the sector, the observer, the next event, the Moon and tides. `/help` is the manifesto in the same look. Where WebGL2 cannot run, the 2D sky and a flat dial take over.
+`/cosmos` is the redone instrument laid over that same sky: the coordinate line, the calendar arc beside the true Sun, the sector, the observer, the next event, the Moon and tides. `/help` is the manifesto in the same look. Where WebGL2 cannot run, the 2D sky and a flat dial take over.
 
-The immersive sky becomes the default with one constant (`GPU_BY_DEFAULT` in `celestium-spa/src/lib/glDefault.ts`, off today). Then no flag is needed, and `?gl=0` gives the 2D sky and the flat instrument.
+It is the default (`GPU_BY_DEFAULT` in `celestium-spa/src/lib/glDefault.ts`). Add `?gl=0` for the 2D sky and the flat instrument.
 
 Every picture and star list is served by the app itself. Credits are in the menu and in [`docs/ASSETS.md`](docs/ASSETS.md).
 

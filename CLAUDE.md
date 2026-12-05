@@ -14,7 +14,7 @@ rendering of that spec.
 The product is three pages: `/` the sky itself (the Living Sky; with the GPU sky,
 five views of it), `/cosmos` the instrument that reads it as coordinates, `/help`
 the manifesto. The redone versions (GPU sky, Instrument, restyled Manifesto) are
-opt-in with `?gl=1` until the switch below makes them the default.
+the default since 2026-12-05; `?gl=0` gives the Canvas 2D sky and the flat instrument.
 
 ### The "God String" — the core coordinate vector
 
@@ -82,11 +82,11 @@ change at human timescales). Only α, λ, ρ are computed live.
   the sentence below 480 px). `lib/skyLayout.ts` (`SPEC`, `STRIP`) must match the
   overlay's CSS: change one, change the other.
 
-## GPU landing (`/?gl=1`, `src/gl/`)
+## GPU landing (`/`, `src/gl/`)
 
-An opt-in raw-WebGL2 version of the Living Sky (spec `docs/prd/immersive-sky.md`, plan `docs/plans/immersive-sky.md`,
-waves `docs/roadmap.md`, numbers `docs/perf/`). With the switch off, as committed, the route without `?gl=1` is the
-Canvas 2D landing above, unchanged: same DOM text, canvas count, requests and pixels.
+A raw-WebGL2 version of the Living Sky (spec `docs/prd/immersive-sky.md`, plan `docs/plans/immersive-sky.md`,
+waves `docs/roadmap.md`, numbers `docs/perf/`). The default since 2026-12-05 (the switch below); the Canvas 2D
+landing above is `?gl=0`, the first paint, and the fallback where WebGL2 cannot run.
 
 - **URL switches** (read only when the GPU sky is on: `gl=1`, or no `gl=0` once the switch is on; parsed in
   `lib/glParams.ts`): `q=lite|standard|cinematic`,
@@ -116,15 +116,16 @@ Canvas 2D landing above, unchanged: same DOM text, canvas count, requests and pi
   otherwise land it in the wrong constellation), and the words say so. Drag the Earth along its orbit (months; arrows a day),
   elsewhere to tilt and turn. The auto tour never goes there; instant under reduced motion; Mirrored does not apply.
 - **The switch.** `GPU_BY_DEFAULT` in `lib/glDefault.ts` is the one place that decides whether the new pages are the
-  default; it is `false`. On: `/`, `/cosmos` and `/help` need no flag; `?gl=0` gives the Canvas 2D landing and the flat
+  default; it is `true`. On: `/`, `/cosmos` and `/help` need no flag; `?gl=0` gives the Canvas 2D landing and the flat
   instrument; the router's navigation setting follows; Rollup drops the old pages from the main chunk; and
   `vite.config.ts` adds `vite-plugins/gpuPreload.ts`, a head script that preloads the GPU chunk and fetches the texture
   manifest and Earth map early (`ask()` in `gl/assets.ts` takes them). Keep those two as `fetch()`: Chrome rejects a
   `fetch()` that joins a script-added `<link rel=preload>` still downloading. Off, nothing changes. Test the on state with
   `src/gl/switch.test.ts` and `scripts/capture/switch.mjs` (against a build with it on; the script's header says how);
   the numbers for turning it on are in `docs/perf/wave-f-results.md`.
-- **Guardrails.** Initial route at most +5 kB gzip over `main` (4.74 used): new code goes in the lazy chunk or a GL-only `lib/`
-  module, and Tailwind classes under `src/gl/**` in the lazy sheet `gl.css` (scoped under `.gl-root`, its own
+- **Guardrails.** Budgets since the switch (measured against `main` before it): first view of `/` in JS plus CSS at most
+  +35 kB gzip (29.2 at the switch), first view transfer at most 1.5 MB (1.23), ignition on Fast 4G within 2 s
+  (1.5 to 1.6). New code goes in the lazy chunk or a GL-only `lib/` module, and Tailwind classes under `src/gl/**` in the lazy sheet `gl.css` (scoped under `.gl-root`, its own
   `tailwind.gl.config.cjs`; the main config excludes `src/gl/**`). No new runtime dependency, no third-party request,
   no binary asset without asking first. `astronomy-engine` is one module shared with the HUD: an export only the GL path calls
   still lands in the main chunk (`Illumination` alone cost +0.7 kB gzip), so check the build and port a small formula into a
@@ -138,12 +139,13 @@ Canvas 2D landing above, unchanged: same DOM text, canvas count, requests and pi
   5198 a build of `main`: `scripts/capture/regression.mjs`, `fallback.mjs`, `interact.mjs [--only name]`, `overlap.mjs`,
   `scripts/perf/fps-probe.mjs` (`--query`, `--hold`, `--click` for other views and moves), `scripts/perf/morph-fps.mjs`
   (the System move's frame rate), `scripts/perf/ignition-timing.mjs`; stills `scripts/capture/wave-a.mjs` to `wave-d.mjs`; the PWA reload
-  repro `scripts/pwa/repro.mjs`; the switch `scripts/capture/switch.mjs`.
+  repro `scripts/pwa/repro.mjs`; the switch `scripts/capture/switch.mjs`. `regression.mjs` proved the default routes
+  unchanged while the switch was off; since the switch they differ by design, so it needs a new baseline.
 
-## The Instrument (`/cosmos?gl=1`, `src/gl/instrument/`)
+## The Instrument (`/cosmos`, `src/gl/instrument/`)
 
-The redone HUD (spec `docs/prd/instrument.md`, numbers `docs/perf/wave-e-results.md`). Without `?gl=1` (switch off),
-`/cosmos` and `/help` are the old pages, unchanged. Its numbers are the old page's, from the same hooks (`useCelestium`, composed as
+The redone HUD (spec `docs/prd/instrument.md`, numbers `docs/perf/wave-e-results.md`). The default since the switch;
+the old HUD pages (`pages/Dashboard.tsx`, `components/HUD/`) are no longer routed and can be deleted. Its numbers are the old page's, from the same hooks (`useCelestium`, composed as
 before): pinned in `hooks.golden.test.ts` and compared page against page by `interact.mjs --only instrument`.
 
 - **One page with the landing.** `App.tsx` puts `/` and `/cosmos` under a layout route that renders `Landing`; the scene
