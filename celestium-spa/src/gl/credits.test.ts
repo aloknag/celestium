@@ -43,6 +43,10 @@ describe('the credits in the Menu', () => {
         expect(by('stars')).toMatch(/HEASARC/);
     });
 
+    it("gives the night lights the source page's own credit line, which names the image maker and the data", () => {
+        expect(CREDITS.find(c => c.assets.includes('earthLights'))?.by).toBe('NASA Earth Observatory image by Joshua Stevens, using Suomi NPP VIIRS data from Miguel Román, NASA GSFC');
+    });
+
     it('says the clouds (and the faintest stars) are procedural, not observations', () => {
         const c = CREDITS.find(x => x.assets.includes('clouds'));
         expect(c?.note).toMatch(/procedural/i);

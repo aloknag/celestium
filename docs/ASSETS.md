@@ -11,7 +11,7 @@ are committed: **1.0 MB in total** (limit 5 MB).
 | Output (committed) | Bytes | Source | Licence / terms | Credit (shown in the app: Menu, Credits) |
 | :-- | --: | :-- | :-- | :-- |
 | `public/tex/2k/earthDay.*.webp` (2048x1024, sRGB, q90) | 339,984 | NASA Blue Marble Next Generation with topography and bathymetry, August 2004, 5400x2700 | NASA media: not copyrighted; credit requested | NASA Earth Observatory, Blue Marble Next Generation |
-| `public/tex/2k/earthLights.*.webp` (2048x1024, grey, q80) | 33,516 | NASA Black Marble 2016, 3 km composite (Suomi NPP VIIRS) | NASA media: not copyrighted; credit requested | NASA Earth Observatory, Black Marble 2016 |
+| `public/tex/2k/earthLights.*.webp` (2048x1024, grey, q80) | 33,516 | NASA Black Marble 2016, 3 km composite (Suomi NPP VIIRS) | NASA media: not copyrighted; credit requested | NASA Earth Observatory image by Joshua Stevens, using Suomi NPP VIIRS data from Miguel Román, NASA GSFC |
 | `public/tex/2k/clouds.*.webp` (2048x1024, grey, q80) | 101,474 | **Ours: procedural placeholder (see flags)** | ours | none needed |
 | `public/tex/2k/moon.*.webp` (1024x512, grey, q80) | 135,950 | NASA Moon Trek WMTS, LRO WAC global mosaic (303 ppd), zoom 3 tiles | NASA media: not copyrighted; credit requested | NASA/GSFC/Arizona State University (LRO WAC) |
 | `public/tex/2k/milkyWay.*.webp` (2048x1024, sRGB, q94) | 38,722 | ESO eso0932a, "The Milky Way panorama", `cdn.eso.org/images/large/eso0932a.jpg` | **CC BY 4.0** | **"ESO/S. Brunier"** (mandatory attribution) |
@@ -32,8 +32,25 @@ column; `celestium-spa/src/gl/credits.ts` holds it and `src/gl/credits.test.ts` 
 ships an asset with no entry there. The ESO line links to the CC BY 4.0 licence; the clouds and the faintest stars are
 said to be procedural. Each credited work also says in a few words what was changed (CC BY 4.0 asks that changes are
 indicated; the NASA works are shown no less honestly): the short form of the table below, in `credits.ts`, which the
-test insists on. Still open: the NASA lines are the ledger's, not yet compared with each source page's own
-credit line, which someone should do before `?gl=1` becomes the default.
+test insists on.
+
+## Credit lines against their source pages (checked 2026-12-05)
+
+| Asset | Source page | What it asks | Our line |
+| :-- | :-- | :-- | :-- |
+| Earth day | `science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/` | "please credit NASA Earth Observatory" (made by Reto Stöckli) | matches |
+| Earth lights | files: `science.nasa.gov/earth/earth-observatory/earth-at-night/maps/` (no line there); release article: `.../night-light-maps-open-up-new-applications-90008/` | article: "NASA Earth Observatory images by Joshua Stevens, using Suomi NPP VIIRS data from Miguel Román, NASA GSFC" | **changed** to that wording |
+| Moon | LROC terms: `lroc.im-ldi.com/about/terms`; Moon Trek layer metadata: `trek.nasa.gov/moon/TrekWS/rest/cat/metadata/fgdc/html?label=LRO_WAC_Mosaic_Global_303ppd_v02` | "NASA/GSFC/Arizona State University"; Trek: use constraints "None", credit "The LROC Team" | matches |
+| Stars | `heasarc.gsfc.nasa.gov/W3Browse/star-catalog/bsc5p.html`, `.../docs/heasarc/acknow.html` | cites Hoffleit and Warren (1991); the HEASARC sentence is asked of research publications only | matches |
+| All NASA | `www.nasa.gov/nasa-brand-center/images-and-media/`, `science.nasa.gov/earth/faq/` | not copyrighted in the US; acknowledge NASA; imply no endorsement | matches |
+
+Pages not reached: the old Earth Observatory image use policy (`earthobservatory.nasa.gov/image-use-policy`) now
+redirects to the Observatory's front page, so the Earth Science FAQ stands in for it; `svs.gsfc.nasa.gov` (flag 4)
+supplies nothing that ships. The ESO line is not NASA's and was not re-checked.
+
+For the owner, if Celestium ever becomes commercial: LROC's own site asks for permission for commercial use of images
+that did not come from the LROC PDS archive. The mosaic here came from NASA's Moon Trek, whose metadata states no use
+constraints; re-fetching it from the PDS archive (public domain) would settle it either way.
 
 ## What was done to each file
 
