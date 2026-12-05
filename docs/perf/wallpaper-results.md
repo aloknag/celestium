@@ -8,7 +8,7 @@
 | :-- | :-- |
 | Views | Float, Stand, Dial, My Sky, System, Instrument take turns, every one once a round in random order, never the same twice running (`lib/skyShuffle.ts`); `every=` (10 s to a day, default 60), `views=` |
 | Transitions | the existing ones; the Instrument is its route, which keeps the query (history replaced, not grown); starts on a random view with no ignition; reduced motion cuts |
-| Input | none: the page is `inert`, the renderer attaches no pointer, wheel or key listener, no controls, links or hints |
+| Input | none: the page is `inert`, the renderer attaches no pointer, wheel or key listener, no controls, links or hints; `touch-action: none` so no pinch or swipe zooms or moves it |
 | Time | real (`t=` ignored), no scrubbing, no auto tour |
 | Frame rate | at most 30 (`lib/skyPacer.ts`); dynamic resolution knows the cap (late only past 41.7 ms: a 75 Hz screen's 40 ms is on time); the 20 fps watchdog sits below it |
 | Location | Paris, or `lat`/`lon` (My Sky included); never asked |
@@ -54,20 +54,21 @@ the words, no name over a name, nothing clickable, the canvas within the budget,
 The device was a desktop (a mouse pointer), so the tier came from its hardware: phones drew at 1.5× (Standard), the
 tablets at up to 2× within the budget. A real phone or tablet reads as touch and picks Standard, 1.5×, drawing less.
 
-A finding on the way: a DevTools-emulated change of device ratio fires neither `resize` nor the `resolution` media
-query; the page now compares them on each frame it draws.
+Found on the way, and fixed: a DevTools-emulated change of device ratio fires neither `resize` nor the `resolution`
+media query (the page now compares them on each frame it draws); a two-finger pinch zoomed the wallpaper five times
+(`touch-action: none` while it is one); phone digits stood a little taller than their box.
 
 ## 3. Runs for days (`scripts/perf/soak.mjs`)
 
-`?wallpaper=1&every=10`, 1280×800, 12 minutes: 75 switches (every view 12 to 14 times), sampled on Float once a round
-after a forced garbage collection.
+`?wallpaper=1&every=10`, 1280×800, 12 minutes on the final code: 71 switches, every view 12 times, sampled on Float
+once a round after a forced garbage collection; rounds are compared from the second (the first loads the Instrument).
 
 | | First rounds | Last rounds |
 | :-- | :-- | :-- |
-| JS heap (median) | 6.74 MB | 7.00 MB (6.6 to 7.7 throughout) |
-| DOM nodes | 222 | 222 |
+| JS heap (median) | 6.84 MB | 7.06 MB (6.4 to 7.9 throughout) |
+| DOM nodes | 219 | 219 |
 | Event listeners | 181 | 181 |
-| Live GPU objects | 10 buffers, 8 textures, 11 programs, 8 vertex arrays, 3 framebuffers, 1 renderbuffer, 3 queries | the same |
+| Live GPU objects | 10 buffers, 8 textures, 11 programs, 8 vertex arrays, 3 framebuffers, 1 renderbuffer, 4 queries | the same |
 | WebGL contexts; history entries | 1; 2 | 1; 2 |
 | Frame rate, render scale, watchdog | 30 fps, 1, quiet | the same |
 | Console errors | none | none |
@@ -123,8 +124,8 @@ No new dependency, no third-party request, no binary asset (one text manifest, `
 | Without the flag, against `main` (same frozen time, reduced motion, `q=standard`) | `/`, `/cosmos`, `/help`, `/?gl=0`, `/cosmos?gl=0` at 1280×800 and 390×844: same text, elements, files and pixels; the `/cosmos` pairs that vary (five name spans, a few pixels) vary the same way when `main` is compared with itself |
 | `switch.mjs` | 20 of 20 |
 | `fallback.mjs` | 20 of 20 |
-| `interact.mjs` | 419 of 419: every section but `instrument` in one run, 389 of 390 (the one miss counted Earth-map requests: this machine's build carries the untracked 4k textures; 37 of 37 for `stage` without them), and `instrument` without its comparisons with the old pages, 29 of 29. Those comparisons crash on `main` too: the switch un-routed the old HUD they read |
-| `interact.mjs --only wallpaper` | 22 of 22 (part of the 390) |
+| `interact.mjs` | every section but `instrument` in one run, 389 of 390 (the one miss counted Earth-map requests: this machine's build carries the untracked 4k textures; `stage` 37 of 37 without them), and `instrument` without its comparisons with the old pages, 29 of 29. Those comparisons crash on `main` too: the switch un-routed the old HUD they read |
+| `interact.mjs --only wallpaper`, on the final code | 23 of 23 (the count of its Instrument checks follows how often the Instrument comes up) |
 | `overlap.mjs` (the page, no flag) | 175 frames and 107 Instrument pages: 0 hard overlaps |
 | `overlap.mjs --wallpaper` | 133 pages, 0 problems; the 911×512@1.5 screen added after, 6 of 6 |
 | `soak.mjs`, 12 minutes | all pass (section 3) |
