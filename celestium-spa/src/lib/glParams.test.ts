@@ -175,6 +175,14 @@ describe('wallpaper mode (?wallpaper=1)', () => {
         expect([p.lat, p.lon]).toEqual([-33.9, 151.2]);
     });
 
+    it('reads safe=top,right,bottom,left in px, and nothing else', () => {
+        const safe = (v: string) => parseGlParams(`?gl=1&wallpaper=1&safe=${v}`).safe;
+        expect(safe('0,0,48,0')).toEqual({ top: 0, right: 0, bottom: 48, left: 0 });
+        expect(safe('25,80,64,0')).toEqual({ top: 25, right: 80, bottom: 64, left: 0 });
+        for (const v of ['48', '0,0,48', '0,0,-1,0', 'a,b,c,d', '']) expect(safe(v)).toBeNull();
+        expect(parseGlParams('?gl=1&safe=0,0,48,0').safe).toBeNull();      // only a wallpaper has margins to keep
+    });
+
     it('still marks the page a wallpaper where the GPU sky is off, so the 2D sky shows no controls either', () => {
         const p = parseGlParams('?wallpaper=1&lat=10');
         expect(p.enabled).toBe(false);

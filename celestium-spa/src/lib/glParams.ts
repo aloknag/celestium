@@ -1,6 +1,7 @@
 // URL switches for the GPU landing. Opt-in with gl=1 until lib/glDefault.ts turns it on for everyone (then gl=0 opts
 // out); while it is off for a URL, nothing here is read.
 import { GPU_BY_DEFAULT } from './glDefault';
+import type { Insets } from './wallpaperLayout';
 
 export type Tier = 'lite' | 'standard' | 'cinematic';
 export type FrameMode = 'float' | 'stand' | 'dial' | 'mysky' | 'system';
@@ -30,6 +31,7 @@ export interface GlParams {
     wallpaper: boolean;                     // ?wallpaper=1: no controls, no input, no ignition, real time, 30 fps, the views take turns
     everyMs: number;                        // ?every= seconds each view stays, 10 to a day (default 60)
     views: readonly WallpaperView[];        // ?views= the ones that take turns (default all)
+    safe: Insets | null;                    // ?safe=top,right,bottom,left px: the wallpaper's margins, instead of the detected ones
 }
 
 // D4: Paris until M1 brings an approximate location.
@@ -50,7 +52,7 @@ const inRange = (v: number | null, lo: number, hi: number, fallback: number): nu
 const OFF: GlParams = {
     enabled: false, tier: null, frame: 'float', pitchDeg: null, lat: DEFAULT_LAT, lon: DEFAULT_LON,
     fixedMs: null, perf: false, intro: 'auto', grid: false, capture: false, standSide: 'auto', faint: true, hand: null, tour: null, tourMs: null, frameSet: false, pinned: false,
-    wallpaper: false, everyMs: 60_000, views: WALLPAPER_VIEWS,
+    wallpaper: false, everyMs: 60_000, views: WALLPAPER_VIEWS, safe: null,
 };
 
 // Where the GPU sky is off (without gl=1, or with gl=0 once it is the default), every other switch is ignored: the
@@ -62,6 +64,7 @@ export function parseGlParams(search: string): GlParams {
     const every = num(q.get('every'));
     const named = (q.get('views') ?? '').toLowerCase().split(',').map(v => v.trim());
     const views = WALLPAPER_VIEWS.filter(v => named.includes(v));
+    const safe = (q.get('safe') ?? '').split(',').map(v => num(v)), ok = (v: number | null): v is number => v !== null && v >= 0;
     const pitch = num(q.get('pitch'));
     const t = q.get('t');
     let fixedMs: number | null = null;
@@ -95,6 +98,7 @@ export function parseGlParams(search: string): GlParams {
         wallpaper,
         everyMs: Math.min(86_400, Math.max(10, every ?? 60)) * 1000,
         views: views.length ? views : WALLPAPER_VIEWS,
+        safe: wallpaper && safe.length === 4 && safe.every(ok) ? { top: safe[0], right: safe[1], bottom: safe[2], left: safe[3] } : null,
     };
 }
 
