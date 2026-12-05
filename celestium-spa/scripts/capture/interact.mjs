@@ -1873,6 +1873,19 @@ if (want('retry')) {
         await ctx.close();
     }
     {
+        // the watchdog can fire on any view: under the Instrument the flat dial stands in, then the sky returns under it
+        const { ctx, page, errors } = await open('wallpaper=1&views=instrument&perf=1');
+        const dial = () => page.evaluate(() => ({ up: document.querySelector('[data-instrument]')?.dataset.skyUp, flat: getComputedStyle(document.querySelector('[data-dial]')).visibility }));
+        const fell = await slowDown(page);
+        const down = await dial();
+        await page.clock.fastForward(5 * 60_000 + 10_000);
+        const returned = await until(page, (s) => s.gpu && !s.fallback);
+        await wait(page, 3000);
+        const up = await dial();
+        check('retry: on the Instrument, the flat dial meanwhile, then the sky under it again', fell && down.up === '0' && down.flat === 'visible' && returned && up.up === '1' && up.flat === 'hidden' && errors.length === 0, `${fell} ${JSON.stringify(down)} then ${returned} ${JSON.stringify(up)} ${errors.join(' | ')}`);
+        await ctx.close();
+    }
+    {
         const { ctx, page } = await open('q=standard&perf=1&tour=0&intro=0');
         const fell = await slowDown(page);
         await page.clock.fastForward(60 * 60_000 + 10_000);
