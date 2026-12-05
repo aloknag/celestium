@@ -298,7 +298,7 @@ if (ASKED.includes('instrument') && !APPROACH_ONLY && !WALLPAPER) {
 }
 
 // ---- the wallpaper (?wallpaper=1) on every screen ---------------------------------------------------------------------
-// Each view on its own (?views=) at every screen, plus a taskbar and a notch: the words inside the safe area and off each
+// Each view on its own (?views=) at every screen, plus a taskbar, a notch and ?safe=: the words inside the safe area and off each
 // other, the model matching them, no ring, names, planets or Earth in or under them, nothing to click, and the pixels
 // drawn within the budget. Then the same checks after a live rotation, resize and device-ratio change. Stills and a
 // table of drawn pixels go to docs/capture/wallpaper/.
@@ -309,11 +309,12 @@ const SCREENS = [
     { w: 1920, h: 1080, d: 1, tag: 'taskbar', taskbar: 48 },                                    // screen.availHeight, detected
     { w: 390, h: 844, d: 3, tag: 'notch', notch: { top: 47, bottom: 34 } },                       // env(safe-area-inset-*)
     { w: 844, h: 390, d: 3, tag: 'notch-side', notch: { left: 47, right: 47, bottom: 21 } },
+    { w: 1920, h: 1080, d: 1, tag: 'safe', safe: { top: 40, right: 200, bottom: 60, left: 120 } },   // ?safe= instead of what is detected
 ]);
 const VIEWS = ['float', 'stand', 'dial', 'mysky', 'system', 'instrument'];
 const BUDGET = 2560 * 1440;
 const label = (s) => `${s.w}x${s.h}@${s.d}${s.tag ? `-${s.tag}` : ''}`;
-const margins = (s) => ({ top: 0, right: 0, bottom: s.taskbar ?? 0, left: 0, ...(s.notch ?? {}) });
+const margins = (s) => s.safe ?? { top: 0, right: 0, bottom: s.taskbar ?? 0, left: 0, ...(s.notch ?? {}) };
 
 // The words as the eye sees them, CSS px: each text block of the wallpaper's own overlay.
 const WORDS = () => [...document.querySelectorAll('[data-sky="readout"], [data-sky="sentence"], [data-sky="credit"], [data-sky="mysky-note"]')]
@@ -393,7 +394,8 @@ async function openWallpaper(s, view) {
     if (s.taskbar) await page.addInitScript((px) => Object.defineProperty(Screen.prototype, 'availHeight', { get() { return this.height - px; } }), s.taskbar);
     if (s.notch) await (await ctx.newCDPSession(page)).send('Emulation.setSafeAreaInsetsOverride', { insets: s.notch });
     await page.clock.setFixedTime(new Date('2027-01-06T10:00:00Z'));             // 11:00 in Paris: the longest sentence
-    await page.goto(`${BASE}/?wallpaper=1&views=${view}`, { waitUntil: 'load' });
+    const safe = s.safe ? `&safe=${s.safe.top},${s.safe.right},${s.safe.bottom},${s.safe.left}` : '';
+    await page.goto(`${BASE}/?wallpaper=1&views=${view}${safe}`, { waitUntil: 'load' });
     await page.waitForSelector(view === 'instrument' ? '[data-instrument][data-sky-up="1"]' : 'canvas[data-gl-ready="1"]', { timeout: 60000 });
     await page.waitForTimeout(view === 'instrument' ? 2400 : 2200);
     return { ctx, page, errors };
