@@ -1,6 +1,6 @@
 # Celestium roadmap: the immersive sky
 
-Last updated 2026-12-04. This page is the index of what comes next and what has been decided. The intent brief ([`prd/immersive-sky.md`](prd/immersive-sky.md)) says why; each wave's own plan says how. Change this file in the same commit that changes scope or closes a wave.
+Last updated 2026-12-05. This page is the index of what comes next and what has been decided. The intent brief ([`prd/immersive-sky.md`](prd/immersive-sky.md)) says why; each wave's own plan says how. Change this file in the same commit that changes scope or closes a wave.
 
 ## Where we are
 
@@ -11,6 +11,7 @@ Last updated 2026-12-04. This page is the index of what comes next and what has 
 - **Wave C is built and verified** (2026-12-04, [`perf/wave-c-results.md`](perf/wave-c-results.md)): My Sky, the ecliptic from where you stand, a fourth view behind `?gl=1`. Cost: the initial route +0.1 kB (the fourth chip), the lazy chunk +6.0 kB gzip, and `draw()` within 0.2 ms of Wave B in every still view at 390×844 under 4x CPU throttle (My Sky itself costs less than Float; while time turns it costs 1.5 ms more than Float turning).
 - **Wave D is built and verified** (2026-12-04, [`perf/wave-d-results.md`](perf/wave-d-results.md)): System, the same sky seen from the Sun, a fifth view behind `?gl=1`. Cost: the initial route +0.06 kB (the fifth chip), the lazy chunk +5.6 kB gzip; no view costs more per frame than in Wave C and the 1.5 s move runs at about 37 fps at 390×844 under 4x CPU throttle.
 - **Wave E is built and verified** (2026-12-04, [`perf/wave-e-results.md`](perf/wave-e-results.md)): the Instrument (`/cosmos?gl=1`) and the Manifesto in the look of the immersive sky, over the same scene as the landing; the numbers are the old page's. Cost: the initial route +0.73 kB (0.16 of it the equinox rows; 4.75 of the 5 used), the lazy chunk +3.0 kB gzip; `draw()` on `/` unchanged and `/cosmos` +0.4 ms over Wave D's Dial; the move in runs at a median 34 fps, answering the tap in about 160 ms (4× CPU). A real phone is still open.
+- **Wave F, part 1 is built** (2026-12-05, [`perf/wave-f-results.md`](perf/wave-f-results.md)): the polish, the credit lines, the docs, the social preview, and the switch that makes the GPU sky the default, **off**. With it on, the first view of `/` is 1.23 MB and the ignition on Fast 4G starts about 0.7 s sooner. Off, the initial route is +4.74 kB over `main`. Part 2 waits for the owner.
 - **2026-11-29, owner decision: one PR for everything.** PR #11 carries the whole change to the Celestium experience: planets, My Sky, System, a redone Instrument page (`/cosmos`) in the new look, and the GPU landing as the default at the end. The real-phone test is skipped for now; it returns as a gate before the default flips.
 - The default route flips to the GPU landing in Wave F, at the end of this PR, and only after that gate.
 
@@ -23,7 +24,7 @@ Last updated 2026-12-04. This page is the index of what comes next and what has 
 | **C** | My Sky: the ecliptic from where you stand | L | commits on PR #11 | done |
 | **D** | System: a Sun-centred view, one gesture from the Earth-centred one | L | commits on PR #11 | done |
 | **E** | Instrument: the `/cosmos` page redone in the look of the immersive landing | L | commits on PR #11 | done |
-| **F** | Flip and finish: the GPU landing becomes the default, budgets re-baselined, docs | M | commits on PR #11 | planned |
+| **F** | Flip and finish: the GPU landing becomes the default, budgets re-baselined, docs | M | commits on PR #11 | part 1 done; part 2 waits for the owner |
 
 **Why this order.** A comes first because every later wave inherits its performance, credit and input fixes. The planets come next because they are the cheapest new thing people can *see*, and they force the ephemeris layer (pure, tested `lib/` functions: ecliptic longitude, distance, altitude and azimuth, heliocentric position) that My Sky and System are both projections of: build it once, in B. My Sky and System are the big bets, so they go on a stable base, one at a time, each behind the flag. The Instrument comes after the scene is complete because it reuses its parts, but its brief is written while B is built so the owner can steer early. The flip is last: it changes every visitor's first load, so it carries the phone gate and the budget re-baseline. If frame rate or bundle size ever blocks a wave, the budgets win, not the wave.
 
@@ -98,6 +99,18 @@ Behind `?gl=1`, like the other waves; results in [`perf/wave-e-results.md`](perf
 ## Wave F: flip and finish
 
 The GPU landing becomes the default (the Canvas 2D landing stays as the fallback and the Lite path, and a URL switch keeps it reachable); the first-load and initial-route budgets are re-baselined for the new default; the Fast 4G ignition levers from Wave A go in (preload hints, an earlier Earth-map request); analytics (D8) if the owner wants them; README and `CLAUDE.md` say what Celestium is now; the real-phone gate passes; PR #11 leaves draft.
+
+Part 1, done 2026-12-05 ([`perf/wave-f-results.md`](perf/wave-f-results.md)):
+
+- [x] **ρ's third decimal snaps**; the Instrument's first frame is lighter; planet names are measured once.
+- [x] **The switch** (`src/lib/glDefault.ts`), off, with the preload hints and early requests behind it, and the numbers for the new budgets.
+- [x] **Credit lines** checked against their source pages; **README**, **`CLAUDE.md`** and the **social preview** show the product as it is.
+
+Part 2, waits for the owner:
+
+- [ ] The real-phone gate.
+- [ ] Default view and orientation; analytics.
+- [ ] Flip the switch, set the budgets, decide on deleting the old HUD, PR #11 out of draft.
 
 ## Later (unscheduled)
 
