@@ -35,7 +35,7 @@ async function load(base, address, up, w, h) {
     await page.goto(base + address, { waitUntil: 'load' });
     await page.waitForSelector(up, { timeout: 60000 });
     await page.waitForTimeout(4000);                       // the textures in and faded up
-    const png = await page.screenshot({ animations: 'disabled' });
+    const png = await page.screenshot({ animations: 'disabled', timeout: 180_000 });   // 26 s at 1920x1080@2 on an integrated GPU
     const seen = await page.evaluate(() => {
         // not display:none, visibility:hidden or opacity 0 (the planet names fade in and out on their own)
         const shown = (el) => {
