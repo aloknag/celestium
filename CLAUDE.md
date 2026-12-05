@@ -92,7 +92,8 @@ landing above is `?gl=0`, the first paint, and the fallback where WebGL2 cannot 
   `lib/glParams.ts`): `q=lite|standard|cinematic`,
   `frame=float|stand|dial|mysky|system` (pins the view, turns the auto tour off), `pitch=18..90`, `lat`/`lon` (the "you" pin, no
   geolocation prompt), `t=` (freeze model time), `cap=1` (with `t=`: no SIMULATED badge, for stills), `intro=0|1`,
-  `hand=mirror|physical`, `tour=0|1`, `tourMs=idle,dwell`, `stand=near|far`, `faint=0`, `grid=1`, `perf=1`.
+  `hand=mirror|physical`, `tour=0|1`, `tourMs=idle,dwell`, `stand=near|far`, `faint=0`, `grid=1`, `perf=1`,
+  `wallpaper=1` (with `every=`, `views=`, `safe=top,right,bottom,left`; see Wallpaper mode).
 - **Where things live.** Pure, tested model: `src/lib/sky*.ts` (camera, framing, heading, layout, scrub, time keys, tour,
   Moon glyph, `skyQuality.ts` = dynamic resolution + fps watchdog; the five planets: `skyPlanets.ts` = ephemeris,
   `skyPlanetLook.ts` = size, colour, name priority, highlight, `skyWanderers.ts` = the Menu rows' words,
@@ -115,6 +116,16 @@ landing above is `?gl=0`, the first paint, and the fallback where WebGL2 cannot 
   A planet's sight line goes straight to it and then bends to the ring at the ephemeris longitude (squeezed distances would
   otherwise land it in the wrong constellation), and the words say so. Drag the Earth along its orbit (months; arrows a day),
   elsewhere to tilt and turn. The auto tour never goes there; instant under reduced motion; Mirrored does not apply.
+- **Wallpaper mode** (`?wallpaper=1`; numbers `docs/perf/wallpaper-results.md`). No controls, links, hints or input (the
+  page is `inert`; the renderer attaches no pointer or key), real time, no ignition or tour, 30 fps
+  (`lib/skyPacer.ts` in `SkyScene`; `stepDrs` knows the cap), and the views take turns (`lib/skyShuffle.ts`). Its code is
+  a chunk of its own (`gl/wallpaper.ts`, loaded only with the flag); the renderer and the Instrument get what they need
+  from it (`lib/wallpaperKit.ts`), so keep wallpaper imports out of them. Every screen: the page is a stage scaled from a
+  1080 px short side (`lib/wallpaperStage.ts`; measure with `offsetWidth`, convert DOM rects by the scale), drawn within
+  2560x1440 pixels; `lib/wallpaperLayout.ts` is the one layout of its words and safe areas, used by the DOM and, via
+  `setWallpaperOverlay`, by the framing model. `viewport-fit=cover` and `public/wallpaper.webmanifest` only in this mode.
+  With no Menu, `gl/wallpaperCredit.ts` credits the pictures. Proof: `interact.mjs --only wallpaper`,
+  `overlap.mjs --wallpaper`, `scripts/perf/soak.mjs`.
 - **The switch.** `GPU_BY_DEFAULT` in `lib/glDefault.ts` is the one place that decides whether the new pages are the
   default; it is `true`. On: `/`, `/cosmos` and `/help` need no flag; `?gl=0` gives the Canvas 2D landing and the flat
   instrument; the router's navigation setting follows; Rollup drops the old pages from the main chunk; and
