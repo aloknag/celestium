@@ -124,15 +124,18 @@ landing above is `?gl=0`, the first paint, and the fallback where WebGL2 cannot 
   1080 px short side (`lib/wallpaperStage.ts`; measure with `offsetWidth`, convert DOM rects by the scale), drawn within
   2560x1440 pixels; `lib/wallpaperLayout.ts` is the one layout of its words and safe areas, used by the DOM and, via
   `setWallpaperOverlay`, by the framing model. `viewport-fit=cover` and `public/wallpaper.webmanifest` only in this mode.
-  With no Menu, `gl/wallpaperCredit.ts` credits the pictures. Proof: `interact.mjs --only wallpaper`,
-  `overlap.mjs --wallpaper`, `scripts/perf/soak.mjs`.
+  With no Menu, `gl/wallpaperCredit.ts` credits the pictures. Days of running: after the 20 fps watchdog it tries the GPU
+  sky again (5 min, doubling to an hour; `lib/wallpaperRetry.ts`, `gl/wallpaperAgain.ts`), so a disposed renderer must
+  free every GPU object; every 3 h it asks the service worker for a new version and reloads on any takeover
+  (`gl/wallpaperLayer.tsx`; registerSW alone goes deaf after an install that failed). Proof: `interact.mjs --only
+  wallpaper,retry`, `overlap.mjs --wallpaper`, `scripts/perf/soak.mjs`, `scripts/pwa/repro.mjs stay`.
 - **The switch.** `GPU_BY_DEFAULT` in `lib/glDefault.ts` is the one place that decides whether the new pages are the
   default; it is `true`. On: `/`, `/cosmos` and `/help` need no flag; `?gl=0` gives the Canvas 2D landing and the flat
   instrument; the router's navigation setting follows; Rollup drops the old pages from the main chunk; and
   `vite.config.ts` adds `vite-plugins/gpuPreload.ts`, a head script that preloads the GPU chunk and fetches the texture
   manifest and Earth map early (`ask()` in `gl/assets.ts` takes them). Keep those two as `fetch()`: Chrome rejects a
   `fetch()` that joins a script-added `<link rel=preload>` still downloading. Off, nothing changes. Test the on state with
-  `src/gl/switch.test.ts` and `scripts/capture/switch.mjs` (against a build with it on; the script's header says how);
+  `src/gl/switch.test.ts` and `scripts/capture/switch.mjs` (against a built copy; the script's header says how);
   the numbers for turning it on are in `docs/perf/wave-f-results.md`.
 - **Guardrails.** Budgets since the switch (measured against `main` before it): first view of `/` in JS plus CSS at most
   +35 kB gzip (29.2 at the switch), first view transfer at most 1.5 MB (1.23), ignition on Fast 4G within 2 s
@@ -150,14 +153,15 @@ landing above is `?gl=0`, the first paint, and the fallback where WebGL2 cannot 
   5198 a build of `main`: `scripts/capture/regression.mjs`, `fallback.mjs`, `interact.mjs [--only name]`, `overlap.mjs`,
   `scripts/perf/fps-probe.mjs` (`--query`, `--hold`, `--click` for other views and moves), `scripts/perf/morph-fps.mjs`
   (the System move's frame rate), `scripts/perf/ignition-timing.mjs`; stills `scripts/capture/wave-a.mjs` to `wave-d.mjs`; the PWA reload
-  repro `scripts/pwa/repro.mjs`; the switch `scripts/capture/switch.mjs`. `regression.mjs` proved the default routes
-  unchanged while the switch was off; since the switch they differ by design, so it needs a new baseline.
+  repro `scripts/pwa/repro.mjs`; the switch `scripts/capture/switch.mjs`. `regression.mjs` holds the normal pages to a
+  build of `origin/main` (5198; its header says how): a branch that means to change them will fail it.
 
 ## The Instrument (`/cosmos`, `src/gl/instrument/`)
 
 The redone HUD (spec `docs/prd/instrument.md`, numbers `docs/perf/wave-e-results.md`). The default since the switch;
 the old HUD pages (`pages/Dashboard.tsx`, `components/HUD/`) are no longer routed and can be deleted. Its numbers are the old page's, from the same hooks (`useCelestium`, composed as
-before): pinned in `hooks.golden.test.ts` and compared page against page by `interact.mjs --only instrument`.
+before): pinned in `hooks.golden.json`, which `hooks.golden.test.ts` checks the hooks against and `interact.mjs --only
+instrument` the page (over the sky and the flat dial).
 
 - **One page with the landing.** `App.tsx` puts `/` and `/cosmos` under a layout route that renders `Landing`; the scene
   survives the move and only the layer changes (`Landing`'s `instrument` prop, a `SceneLink` to the renderer). On
@@ -213,7 +217,7 @@ npm run dev      # Vite dev server (may pick 5174+ if 5173 busy — use printed 
 npm run build    # tsc -b (typecheck) THEN vite build
 npm run lint      # eslint . over **/*.{ts,tsx}
 npm run test      # Vitest: pure functions in src/lib/*.test.ts and src/gl/**/*.test.ts (the old HUD's values are pinned in
-                  # src/gl/instrument/hooks.golden.test.ts)
+                  # src/gl/instrument/hooks.golden.json)
 npm run preview   # serve the production build
 ```
 

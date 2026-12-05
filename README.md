@@ -57,7 +57,7 @@ Add `?wallpaper=1` to the address: `https://celestium-phi.vercel.app/?wallpaper=
 * **iPhone and iPad:** there are no live web wallpapers. Open the address in Safari, Share → Add to Home Screen, and open it from the home screen to run it full screen. To keep it lit, keep it plugged in and set Auto-Lock to Never.
 * **Android:** the same: a web page cannot be the wallpaper. Chrome's menu → Add to Home screen, open it from there, and keep the screen on while it is plugged in.
 
-A wallpaper left running picks up a new version of Celestium when it next reloads (restarting the wallpaper app does).
+Left running for days, it keeps itself current: every 3 hours it looks for a new version of Celestium and reloads into it, still a wallpaper (where service workers are unavailable, it gets the new version when it next reloads). If the computer is too busy to draw it smoothly (a game, a video call), it shows the plainer 2D sky and tries the full one again after 5 minutes, then at doubling intervals up to an hour.
 
 ---
 

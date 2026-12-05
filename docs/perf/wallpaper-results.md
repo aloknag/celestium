@@ -1,6 +1,7 @@
 # Wallpaper mode (`?wallpaper=1`)
 
-2026-12-05, branch `feat/wallpaper-mode` from `main` `24ca9fa` (not pushed). Without the flag nothing changes.
+2026-12-05, branch `feat/wallpaper-mode` from `main` `24ca9fa`, with its follow-ups: the retry after a slow moment, the
+update check and the repaired checks. Without the flag nothing changes.
 
 ## 1. What it does
 
@@ -18,6 +19,7 @@
 | Large | wordmark, clock, ρ, date, sentence, the view's words; the Instrument's panels (open in two columns on a portrait tablet) |
 | Credits | a quiet line while the pictures show (there is no Menu to hold the Credits; the Milky Way is CC BY 4.0) |
 | 2D (no WebGL2, `?gl=0`) | one view, no controls |
+| Days of running | after a slow moment the GPU sky is tried again; every 3 h a new version is looked for (sections 3 and 5) |
 
 ## 2. Screens (`overlap.mjs --wallpaper`)
 
@@ -58,9 +60,9 @@ Found on the way, and fixed: a DevTools-emulated change of device ratio fires ne
 media query (the page now compares them on each frame it draws); a two-finger pinch zoomed the wallpaper five times
 (`touch-action: none` while it is one); phone digits stood a little taller than their box.
 
-## 3. Runs for days (`scripts/perf/soak.mjs`)
+## 3. Runs for days (`scripts/perf/soak.mjs`, `interact.mjs --only retry`)
 
-`?wallpaper=1&every=10`, 1280×800, 12 minutes on the final code: 71 switches, every view 12 times, sampled on Float
+`?wallpaper=1&every=10`, 1280×800, 12 minutes, before the follow-ups: 71 switches, every view 12 times, sampled on Float
 once a round after a forced garbage collection; rounds are compared from the second (the first loads the Instrument).
 
 | | First rounds | Last rounds |
@@ -75,6 +77,14 @@ once a round after a forced garbage collection; rounds are compared from the sec
 
 Two further guards for days of running: history entries are replaced, not pushed, and the shaders' seconds start again
 each hour (a float loses the twinkle's fine steps after some days).
+
+**After a slow moment.** The 20 fps watchdog sends the wallpaper to the 2D sky; it then tries the GPU sky again after 5
+minutes, doubling while it is slow again soon after, up to an hour, and from 5 again once it has run well for 10 minutes
+(`lib/wallpaperRetry.ts`). The sky page keeps its behaviour, and the other failures (no WebGL2, a context lost twice, a
+failed load) stay as they were. `interact --only retry` (frames held busy, the page's clock jumped): 12 of 12, back
+with as many GPU objects, DOM nodes and listeners, on a sky view and under the Instrument; the sky page is still 2D an
+hour later. Found on the way and fixed: a disposed renderer kept three GPU buffers (the ring's and the stars'), which
+each retry would have piled up.
 
 ## 4. 30 fps against 60 (`scripts/perf/wallpaper-load.mjs`)
 
@@ -92,25 +102,33 @@ all the browser's processes.
 Dynamic resolution and the watchdog know the cap: unit tests (30 and 40 ms frames never lower the scale or trip; missed
 slots still do), `interact --only wallpaper` (30.0 fps, p50 33.3 ms, scale 1) and the soak (scale 1 throughout).
 
-## 5. A new version (`scripts/pwa/repro.mjs run … --path`)
+## 5. A new version (`scripts/pwa/repro.mjs`)
 
-Two builds served from one origin, the service worker kept: the first visit after the "deploy" at
-`/?wallpaper=1&every=10` loads the old build, updates and reloads onto the new one, still a wallpaper (query kept, page
-inert). The same from `/cosmos?wallpaper=1`. A page left open does not ask for updates on its own (browsers check on
-navigation), so a running wallpaper picks up a deploy only when it reloads: the README says so.
+Two builds served from one origin, the service worker kept.
+
+* **At a reload** (`run … --path`): the first visit after the "deploy" at `/?wallpaper=1` loads the old build, updates
+  and reloads onto the new one, still a wallpaper (query kept, page inert); `/` the same.
+* **A page left open** (`stay`, the page's clock jumped 3 hours at a time): the wallpaper looks for a new version every 3
+  hours and comes back on it after one reload, still a wallpaper, from `/?wallpaper=1`, `/cosmos?wallpaper=1` and
+  `/?gl=0&wallpaper=1`; `/` without the flag stays on the old build, as before.
+* **An install that fails once** (`stay --fail-once`: the server answers the new `index.html` with a 503): workbox-window,
+  which `registerSW` uses, stops listening after it, so the next version took over and the page never reloaded
+  (reproduced before the fix). The wallpaper now reloads on any takeover: back on the new version at the second check.
+
+Where there is no service worker (plain http, some webviews) nothing is looked for: a new version comes with a reload.
 
 ## 6. Sizes (gzip kB)
 
 | | `main` | This branch |
 | :-- | --: | --: |
-| main JS chunk | 149.61 | 150.31 (+0.70) |
+| main JS chunk | 149.61 | 150.36 (+0.75) |
 | main CSS | 6.24 | 6.24 |
-| GL chunk | 50.48 | 50.97 (+0.49) |
+| GL chunk | 50.48 | 51.00 (+0.52) |
 | shared settings | 0.32 | 0.32 |
-| lazy stylesheet (now `gl-*.css`) | 4.13 | 4.30 (+0.17) |
+| lazy stylesheet (now `gl-*.css`) | 4.13 | 4.29 (+0.16) |
 | Instrument and Manifesto chunk | 34.42 | 34.69 (+0.27) |
-| wallpaper chunk, loaded only with the flag (precached by the service worker) | | 3.16 |
-| **First view of `/`, JS plus CSS** | 210.78 | **212.14** (+1.36); +30.5 over the pre-switch `main`, budget +35 |
+| wallpaper chunk, loaded only with the flag (precached by the service worker) | | 3.50 |
+| **First view of `/`, JS plus CSS** | 210.78 | **212.21** (+1.43); +30.6 over the pre-switch `main`, budget +35 |
 
 No new dependency, no third-party request, no binary asset (one text manifest, `public/wallpaper.webmanifest`).
 
@@ -119,17 +137,14 @@ No new dependency, no third-party request, no binary asset (one text manifest, `
 | Gate | Result |
 | :-- | :-- |
 | `npm run lint` | 0 problems |
-| `npm run test` | 46 files, 733 tests, all pass |
+| `npm run test` | 47 files, 736 tests, all pass |
 | `npm run build` | passes |
-| Without the flag, against `main` (same frozen time, reduced motion, `q=standard`) | `/`, `/cosmos`, `/help`, `/?gl=0`, `/cosmos?gl=0` at 1280×800 and 390×844: same text, elements, files and pixels; the `/cosmos` pairs that vary (five name spans, a few pixels) vary the same way when `main` is compared with itself |
+| `regression.mjs`, without the flag against a build of `main` | `/`, `/cosmos`, `/help` and their `?gl=0` forms at six sizes: 36 of 36 the same (words, elements, canvases, files, textures, no new error, no pixel further from `main` than `main` from itself). A `?wallpaper=1` control fails every comparison |
+| `interact.mjs`, every section in one run | 458 of 458; then `--only retry`, with its check from the Instrument added after, 12 of 12 |
 | `switch.mjs` | 20 of 20 |
 | `fallback.mjs` | 20 of 20 |
-| `interact.mjs` | every section but `instrument` in one run, 389 of 390 (the one miss counted Earth-map requests: this machine's build carries the untracked 4k textures; `stage` 37 of 37 without them), and `instrument` without its comparisons with the old pages, 29 of 29. Those comparisons crash on `main` too: the switch un-routed the old HUD they read |
-| `interact.mjs --only wallpaper`, on the final code | 23 of 23 (the count of its Instrument checks follows how often the Instrument comes up) |
-| `overlap.mjs` (the page, no flag) | 175 frames and 107 Instrument pages: 0 hard overlaps |
-| `overlap.mjs --wallpaper` | 133 pages, 0 problems; the 911×512@1.5 screen added after, 6 of 6 |
-| `soak.mjs`, 12 minutes | all pass (section 3) |
-| PWA reload | stays a wallpaper (section 5) |
+| `repro.mjs` (`run`, `stay`) | section 5 |
+| `overlap.mjs`, `soak.mjs` | not run again: the follow-ups change no layout, and nothing they add runs in a 12-minute soak. Before them: 175 frames and 107 Instrument pages with 0 hard overlaps, `--wallpaper` 139 pages clean, the soak all passing |
 
 ## 8. Open
 
@@ -139,8 +154,6 @@ No new dependency, no third-party request, no binary asset (one text manifest, `
 * **A credit line was added** (not in the list of what to keep): with no Menu, nothing else credits the CC BY 4.0 Milky
   Way while it shows. Remove it only if crediting on the sky page is judged enough.
 * **The wordmark stays** on large screens (neither in the keep list nor the hide list).
-* **The 20 fps watchdog's fallback lasts until reload**, as on the page: a wallpaper that once stays below 20 fps for 5 s
-  (a busy machine the host does not pause) shows the 2D sky until restarted. A retry could be worth adding.
-* **No update check of its own:** see section 5. An hourly `registration.update()` in this mode would be a few lines.
-* `interact.mjs --only instrument` still compares with the old pages and `regression.mjs` with the pre-switch routes:
-  both need new baselines since the switch.
+* **Only the watchdog's fallback is retried.** A context lost twice, or a GPU sky that failed to load, leaves the 2D sky
+  until a reload (a new version brings one).
+* **The update check needs a service worker** (section 5).
