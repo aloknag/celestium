@@ -8,7 +8,7 @@
 //   x = f·r·sin t / (d − r·cos t·cos e),  y = f·r·cos t·sin e / (d − r·cos t·cos e)   (f in px, y down)
 // relative to the Earth's own position, independent of the camera's heading.
 import { SPEC } from './skyLayout';
-import { overlayClass, overlayRects, pointInRects } from './skyOverlayModel';
+import { overlayClass, overlayRects, overlayVersion, pointInRects } from './skyOverlayModel';
 import type { OverlayClass, Rect } from './skyOverlayModel';
 import { cross, normalize } from './vec';
 import type { Vec3 } from './vec';
@@ -190,7 +190,7 @@ export function framing(w: number, h: number, elevDeg: number = FIT_PITCH_DEG): 
 // linear blend of its two neighbours, so a drag or the idle sway costs two lookups and moves smoothly.
 const solved = new Map<string, { ppu: number; cy: number }>();
 function solvedAt(w: number, h: number, deg: number): { ppu: number; cy: number } {
-    const key = `${w}x${h}@${deg}`;
+    const key = `${w}x${h}@${deg}/${overlayVersion()}`;
     let v = solved.get(key);
     if (!v) {
         if (solved.size > 600) solved.clear();

@@ -50,7 +50,7 @@ const inside = (r: Rect, w: number, h: number, i: Insets) => r.x0 >= i.left && r
 describe('the wallpaper layout', () => {
     it.each(SCREENS)('%ix%i %o: every block inside the safe area, none over another', (w, h, insets) => {
         const l = wallpaperLayout(w, h, insets);
-        const blocks = [l.readout, l.sentence, ...(l.note ? [l.note] : [])];
+        const blocks = [l.readout, l.sentence, l.credit, ...(l.note ? [l.note] : [])];
         for (const r of blocks) expect(inside(r, w, h, insets), JSON.stringify(r)).toBe(true);
         for (let a = 0; a < blocks.length; a++) for (let b = a + 1; b < blocks.length; b++) expect(rectsOverlap(blocks[a], blocks[b]), `${a} over ${b}`).toBe(false);
         expect(l.system.x1 - l.system.x0).toBeGreaterThan(200);

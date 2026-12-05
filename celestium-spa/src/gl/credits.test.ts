@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import manifestRaw from '../../public/tex/manifest.json?raw';
 import { CREDITS } from './credits';
+import { WALLPAPER_CREDIT } from './wallpaperCredit';
 
 // The manifest is what the page loads: every key in it is an asset the page shows.
 const manifest = JSON.parse(manifestRaw) as { maps: Record<string, unknown>; stars?: unknown; faintStars?: unknown };
@@ -45,6 +46,14 @@ describe('the credits in the Menu', () => {
 
     it("gives the night lights the source page's own credit line, which names the image maker and the data", () => {
         expect(CREDITS.find(c => c.assets.includes('earthLights'))?.by).toBe('NASA Earth Observatory image by Joshua Stevens, using Suomi NPP VIIRS data from Miguel Román, NASA GSFC');
+    });
+
+    it("gives a wallpaper, which has no Menu, one line crediting the pictures, with what CC BY 4.0 asks", () => {
+        expect(WALLPAPER_CREDIT).toMatch(/ESO\/S\. Brunier/);
+        expect(WALLPAPER_CREDIT).toMatch(/CC BY 4\.0/);
+        expect(WALLPAPER_CREDIT).toMatch(/modified/);
+        expect(WALLPAPER_CREDIT).toMatch(/NASA/);
+        expect(WALLPAPER_CREDIT.length).toBeLessThanOrEqual(70);
     });
 
     it('says the clouds (and the faintest stars) are procedural, not observations', () => {

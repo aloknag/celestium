@@ -14,6 +14,11 @@
     .gl-root .sky-note { @apply bottom-[48px]; }
 }
 
+/* The wallpaper's Instrument (?wallpaper=1): nothing to click, no links, no hints. Hidden rather than removed, so the
+   layout (and the strip a taskbar covers) stays; a control inside a panel goes altogether. */
+.gl-root [data-wallpaper] [data-control] { visibility: hidden; }
+.gl-root [data-wallpaper] [data-control='gone'] { display: none; }
+
 /* The Instrument's Menu marks the page you are on. */
 .gl-root #sky-menu [aria-current='page'] {
     @apply text-night-sun;

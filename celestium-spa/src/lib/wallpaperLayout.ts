@@ -38,11 +38,13 @@ export interface WallpaperLayout {
     compact: boolean;               // phones and short or narrow screens: the glanceable set
     readout: Rect;                  // the clock (and, large, the wordmark, ρ and date)
     sentence: Rect;
+    credit: Rect;                   // the pictures' credit line (gl/credits.ts)
     note: Rect | null;              // My Sky's and System's words (large screens)
     system: Rect;                   // what System may fill
     strips: Rect[];                 // the unsafe margins: names and the ring keep out of them
     clockPx: number;
     sentencePx: number;
+    centred: boolean;               // the readout's words are centred (a phone)
 }
 
 export function wallpaperLayout(w: number, h: number, insets: Insets): WallpaperLayout {
@@ -61,18 +63,20 @@ export function wallpaperLayout(w: number, h: number, insets: Insets): Wallpaper
         // the clock where the page's own layout has it: centred on a phone, top-left on a short, wide one
         const rw = Math.min(260, sw - 32), left = sw < SPEC.desktopMinW ? cx - rw / 2 : x0 + 20;
         const readout = { x0: left, y0: y0 + 14, x1: left + rw, y1: y0 + 14 + clockPx };
-        const width = Math.min(560, sw - 24), lines = width < 480 ? 3 : 2, bottom = y1 - 16;
+        const width = Math.min(560, sw - 24), lines = width < 480 ? 3 : 2, bottom = y1 - 32;
         const sentence = { x0: cx - width / 2, y0: bottom - Math.ceil(lines * sentencePx * 1.7), x1: cx + width / 2, y1: bottom };
+        const credit = { x0: x0 + 12, y0: y1 - 28, x1: x1 - 12, y1: y1 - 4 };
         const system = { x0: x0 + 4, y0: readout.y1 + 6, x1: x1 - 4, y1: sentence.y0 - 6 };
-        return { compact, readout, sentence, note: null, system, strips, clockPx, sentencePx };
+        return { compact, readout, sentence, credit, note: null, system, strips, clockPx, sentencePx, centred: sw < SPEC.desktopMinW };
     }
     const readout = { x0: x0 + 24, y0: y0 + 20, x1: x0 + 296, y1: y0 + 170 };
-    const note = { x0: x0 + 28, y0: y1 - 58, x1: x0 + 28 + Math.min(340, 0.92 * sw), y1: y1 - 28 };
+    const note = { x0: x0 + 28, y0: y1 - 58, x1: x0 + 28 + 300, y1: y1 - 28 };      // the longest line of words is about 285 px
     // the sentence beside the view's words where there is room for both, else above them
     const beside = sw - 2 * (note.x1 - x0 + 16);
     const width = beside >= 420 ? Math.min(680, beside) : Math.min(680, 0.92 * sw);
     const bottom = beside >= 420 ? y1 - 28 : note.y0 - 12;
     const sentence = { x0: cx - width / 2, y0: bottom - 55, x1: cx + width / 2, y1: bottom };
+    const credit = { x0: x1 - 28 - 270, y0: y1 - 56, x1: x1 - 28, y1: y1 - 28 };     // bottom right, where the page has its controls
     const system = { x0: x0 + 4, y0: sw < 1100 ? readout.y1 + 8 : y0 + 16, x1: x1 - 4, y1: Math.min(note.y0, sentence.y0, y1 - 100) - 4 };
-    return { compact, readout, sentence, note, system, strips, clockPx: 52, sentencePx: 16 };
+    return { compact, readout, sentence, credit, note, system, strips, clockPx: 52, sentencePx: 16, centred: false };
 }

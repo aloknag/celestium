@@ -30,7 +30,7 @@ function Section({ name, summary, wide, reduced, delay, children }: SectionProps
                     <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(o => !o)} className={`flex min-h-[48px] w-full items-center gap-4 text-left ${FOCUS}`}>
                         <span className="shrink-0">{name}</span>
                         <span className="ml-auto truncate text-night-text">{summary}</span>
-                        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" className={`shrink-0 ${open ? 'rotate-180' : ''}`}>
+                        <svg data-control="gone" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" className={`shrink-0 ${open ? 'rotate-180' : ''}`}>
                             <path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
                         </svg>
                     </button>
@@ -98,7 +98,7 @@ export const ObserverPanel = memo(function ObserverPanel({
     const input = `mt-1 w-full rounded-md border border-[rgba(190,205,255,0.25)] bg-transparent px-2 py-1.5 font-sky-mono text-[16px] text-night-text ${FOCUS}`;
     return (
         <Section name="Observer" summary={MODES.find(m => m.mode === mode)!.text} delay={0.4} {...section}>
-            <div role="group" aria-label="Time" className="inline-flex rounded-full border border-[rgba(190,205,255,0.18)] p-0.5">
+            <div role="group" aria-label="Time" data-control="gone" className="inline-flex rounded-full border border-[rgba(190,205,255,0.18)] p-0.5">
                 {MODES.map(m => (
                     <button
                         key={m.mode}
@@ -172,7 +172,7 @@ export const EventPanel = memo(function EventPanel({ latitude, longitude, ...sec
             ) : (
                 <p className="m-0 text-[14px] text-night-dim">Finding the next event</p>
             )}
-            {latitude === null && <p className="m-0 mt-2 text-[13px] leading-[1.55] text-night-dim">Eclipses are included once a location is set.</p>}
+            {latitude === null && <p data-control="gone" className="m-0 mt-2 text-[13px] leading-[1.55] text-night-dim">Eclipses are included once a location is set.</p>}
         </Section>
     );
 });

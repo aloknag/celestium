@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest';
-import { distanceToRects, glareDim, mySkyNoteRect, overlayClass, overlayRects, rectsOverlap, pointInRects } from './skyOverlayModel';
+import { afterAll, beforeAll, describe, it, expect } from 'vitest';
+import { distanceToRects, glareDim, mySkyNoteRect, overlayClass, overlayRects, rectsOverlap, pointInRects, setWallpaperOverlay } from './skyOverlayModel';
+import { wallpaperLayout } from './wallpaperLayout';
 
 const SIZES: Array<[number, number]> = [[320, 568], [390, 844], [768, 1024], [1280, 800], [1366, 768], [1920, 1080], [844, 390]];
 
@@ -89,5 +90,22 @@ describe('distanceToRects and glareDim: the Sun dims when its glow would sit on 
         expect(glareDim(40, 80)).toBeGreaterThan(0.4);
         expect(glareDim(40, 80)).toBeLessThan(1);
         expect(glareDim(Infinity, 80)).toBe(1);
+    });
+});
+
+describe('the wallpaper’s layout as the model', () => {
+    const layout = wallpaperLayout(1920, 1080, { top: 25, right: 0, bottom: 48, left: 0 });
+    beforeAll(() => setWallpaperOverlay(layout));
+    afterAll(() => setWallpaperOverlay(null));
+
+    it('is the words it lays out (the sentence third, as the sheet has it) and the unsafe margins', () => {
+        const rects = overlayRects(1920, 1080);
+        expect(rects[0]).toEqual(layout.readout);
+        expect(rects[2]).toEqual(layout.sentence);
+        expect(rects[3]).toEqual(layout.credit);
+        expect(rects.slice(4)).toEqual(layout.strips);
+        expect(rects[1].x1 - rects[1].x0).toBe(0);                       // no Menu: nothing there, and nothing reaches it
+        expect(distanceToRects(960, 540, [rects[1]])).toBeGreaterThan(1e5);
+        expect(mySkyNoteRect(1920, 1080)).toEqual(layout.note);
     });
 });

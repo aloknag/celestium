@@ -11,6 +11,8 @@ import type { SkyMode } from '../../lib/skyClock';
 import { buildStarfield, starCount } from '../../lib/starfield';
 import type { Starfield } from '../../lib/starfield';
 import { parseGlParams } from '../../lib/glParams';
+import { frameDue, WALLPAPER_FRAME_MS } from '../../lib/skyPacer';
+import { budgetRatio, screenScale } from '../../lib/wallpaperStage';
 import type { GlHandle } from '../../gl';
 import type { Stage } from '../../gl/stage';
 import type { MutableRefObject } from 'react';
@@ -79,12 +81,13 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl, instrument = fa
         const startGl = async () => {
             if (!glCanvas) return;
             try {
-                const { createGlRenderer } = await import('../../gl');
+                const [{ createGlRenderer }, kit] = await Promise.all([import('../../gl'), glParams.wallpaper ? import('../../gl/wallpaper').then(m => m.wallpaperKit) : undefined]);
                 if (disposed) return;
                 const handle = await createGlRenderer({
                     canvas: glCanvas,
                     host: glCanvas.parentElement ?? document.body,
                     params: glParams,
+                    wallpaper: kit,
                     onFallback: fallback,
                     onReady: () => { if (glState === 'loading') { glState = 'dip'; dipAt = performance.now(); } },
                 });
@@ -92,7 +95,7 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl, instrument = fa
                 if (disposed || glState === 'failed') { handle.dispose(); return; }
                 gl = handle;
                 if (glControl) glControl.current = handle;
-                gl.resize(w, h, window.devicePixelRatio || 1);
+                gl.resize(w, h, ratio());
                 if (stageRef?.current) gl.setStage(stageRef.current);
             } catch (e) {
                 console.warn('Sky: GPU renderer failed to load', e);
@@ -104,11 +107,14 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl, instrument = fa
         let field: Starfield = { stars: [], haze: [] };
         let layout = { cx: 0, cy: 0, rz: 0 };                                          // dial centre and radius
         let lastDraw: Omit<SkyFrame, 'starfield' | 'cx' | 'cy' | 'rz'> | null = null;  // lets a resize repaint at once
+        // The wallpaper's page is scaled up (lib/wallpaperStage.ts): measure it unscaled, and draw for its device pixels.
+        const wallpaper = glParams.wallpaper;
+        const ratio = () => (window.devicePixelRatio || 1) * (wallpaper ? screenScale(window.innerWidth, window.innerHeight) : 1);
         const resize = () => {
-            const rect = canvas.getBoundingClientRect();
-            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const rect = wallpaper ? { width: canvas.offsetWidth, height: canvas.offsetHeight } : canvas.getBoundingClientRect();
             w = Math.max(1, Math.round(rect.width));
             h = Math.max(1, Math.round(rect.height));
+            const dpr = wallpaper ? budgetRatio(w, h, Math.min(ratio(), 2)) : Math.min(window.devicePixelRatio || 1, 2);
             canvas.width = Math.round(w * dpr);
             canvas.height = Math.round(h * dpr);
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -116,7 +122,7 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl, instrument = fa
             const n = starCount(w, h);
             field = { stars: fullField.stars.slice(0, n), haze: fullField.haze.slice(0, Math.round(n * 0.7)) };
             layout = dialLayout(w, h);
-            gl?.resize(w, h, window.devicePixelRatio || 1);
+            gl?.resize(w, h, ratio());
             // Resizing the bitmap clears it, and the next rAF runs after this frame is painted:
             // repaint now, or every resize (window drag, mobile address bar) flashes a blank frame.
             if (lastDraw) drawSky(ctx, { w, h }, { ...lastDraw, ...layout, starfield: field });
@@ -124,7 +130,17 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl, instrument = fa
         const ro = new ResizeObserver(resize);
         ro.observe(canvas);
         resize();
+        // A wallpaper moved to another monitor: the scale or the device ratio can change while its stage keeps its size.
+        let ratioQuery: MediaQueryList | null = null;
+        const onRatio = () => { watchRatio(); resize(); };
+        const watchRatio = () => {
+            ratioQuery?.removeEventListener('change', onRatio);
+            ratioQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+            ratioQuery.addEventListener('change', onRatio);
+        };
+        if (wallpaper) { window.addEventListener('resize', resize); watchRatio(); }
 
+        const capMs = glParams.wallpaper ? WALLPAPER_FRAME_MS : 0;                     // the wallpaper draws at most 30 a second
         const skyOnGpu = memoByTime(skyAt);                                            // once the GPU draws the sky, Sun and Moon are asked for only every quarter second
         let raf = 0;
         let last = performance.now();
@@ -138,6 +154,7 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl, instrument = fa
 
         const frame = (ts: number) => {
             const dtMs = ts - last;
+            if (!frameDue(dtMs, capMs)) { raf = requestAnimationFrame(frame); return; }
             last = ts;
             const staged = instrumentRef.current;                  // the Instrument shows now, like its numbers
             const m = staged ? 'now' : modeRef.current;
@@ -211,6 +228,8 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl, instrument = fa
             disposed = true;
             cancelAnimationFrame(raf);
             ro.disconnect();
+            window.removeEventListener('resize', resize);
+            ratioQuery?.removeEventListener('change', onRatio);
             gl?.dispose();
             gl = null;
             if (glControl) glControl.current = null;

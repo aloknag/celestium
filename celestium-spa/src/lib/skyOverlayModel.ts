@@ -3,6 +3,7 @@
 // free of UI); scripts/capture/overlap.mjs checks this model against the real DOM rectangles, so a
 // drift in the overlay CSS shows up there. Rect order: readout, menu, sentence, controls, frame chips.
 import { phoneReadoutBottom, SPEC } from './skyLayout';
+import type { WallpaperLayout } from './wallpaperLayout';
 
 export interface Rect { x0: number; y0: number; x1: number; y1: number }
 export type OverlayClass = 'phone' | 'desktop' | 'short';
@@ -15,7 +16,18 @@ export function overlayClass(w: number, h: number): OverlayClass {
 const CHIP_H = 34;
 const CHIPS_W = 306;                 // the five frame chips and their gaps
 
+// The wallpaper (?wallpaper=1) lays its words out itself (lib/wallpaperLayout.ts): while the renderer has set its layout,
+// these rects are the model's, for the size it was made for. No Menu, chips or rhythm controls; the unsafe margins are
+// covered. null: the sky page's own overlay.
+let wallpaper: WallpaperLayout | null = null;
+let version = 0;
+export function setWallpaperOverlay(layout: WallpaperLayout | null): void { wallpaper = layout; version++; }
+export const overlayVersion = (): number => version;       // part of the framing's cache keys: a new layout, new framings
+const NOTHING: Rect = { x0: -1e6, y0: -1e6, x1: -1e6, y1: -1e6 };    // keeps the list's places; covers and reaches nothing
+export const wallpaperOverlay = (): WallpaperLayout | null => wallpaper;
+
 export function overlayRects(w: number, h: number): Rect[] {
+    if (wallpaper) return [wallpaper.readout, NOTHING, wallpaper.sentence, wallpaper.credit, ...wallpaper.strips];
     const cls = overlayClass(w, h);
     if (cls === 'phone') {
         const half = Math.min(150, w / 2 - 16);
@@ -47,6 +59,7 @@ export function overlayRects(w: number, h: number): Rect[] {
 
 // My Sky's line of words, above the chips (up to two lines): the CSS in src/gl/labels.ts.
 export function mySkyNoteRect(w: number, h: number): Rect {
+    if (wallpaper) return wallpaper.note ?? NOTHING;
     const phone = w < SPEC.desktopMinW, y1 = h - (h < SPEC.shortMaxH ? 48 : phone ? 142 : 68), width = Math.min(340, 0.92 * w);
     const x0 = phone ? (w - width) / 2 : 28;
     return { x0, y0: y1 - 30, x1: x0 + width, y1 };

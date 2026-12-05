@@ -32,12 +32,14 @@ export function useStage(
         const root = page.current, box = dial.current;
         if (!root || !box) return;
         const publish = () => {
+            // The wallpaper's page is scaled up (lib/wallpaperStage.ts) and the renderer works in its stage px.
+            const k = root.dataset.wallpaper ? root.getBoundingClientRect().width / root.offsetWidth || 1 : 1;
             const r = box.getBoundingClientRect();
             stage({
-                ring: { cx: r.left + r.width / 2, cy: r.top + r.height / 2, r: (Math.min(r.width, r.height) * DIAL_RING) / 600 },
+                ring: { cx: (r.left + r.width / 2) / k, cy: (r.top + r.height / 2) / k, r: (Math.min(r.width, r.height) * DIAL_RING) / 600 / k },
                 rects: [...root.querySelectorAll('[data-clear]')].map(el => el.getBoundingClientRect())
                     .filter(c => c.width > 0 && c.height > 0)
-                    .map(c => ({ x0: c.left, y0: c.top, x1: c.right, y1: c.bottom })),
+                    .map(c => ({ x0: c.left / k, y0: c.top / k, x1: c.right / k, y1: c.bottom / k })),
                 arc, countdown, focus,
                 pin: latitude === null || longitude === null ? null : { lat: latitude, lon: longitude },
             });
