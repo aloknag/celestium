@@ -15,10 +15,21 @@ export interface Manifest {
 
 const ROOT = `${import.meta.env.BASE_URL}tex/`;
 
+// With the GPU sky the default, a script in <head> has already asked for the manifest and the Earth map
+// (vite-plugins/gpuPreload.ts): its answer is taken once; if it failed, or there was none, ask now.
+export function ask(url: string): Promise<Response> {
+    const early = (window as { __gpuEarly?: Record<string, Promise<Response>> }).__gpuEarly;
+    const key = new URL(url, window.location.href).href;
+    const got = early?.[key];
+    if (!early || !got) return fetch(url);
+    delete early[key];
+    return got.catch(() => fetch(url));
+}
+
 // The dev server answers a missing file with index.html, so a non-JSON body counts as "absent".
 async function fetchJson<T>(url: string): Promise<T | null> {
     try {
-        const res = await fetch(url);
+        const res = await ask(url);
         if (!res.ok) return null;
         return (await res.json()) as T;
     } catch {
@@ -38,7 +49,7 @@ export async function fetchManifest(want: '2k' | '4k'): Promise<Manifest | null>
 export const assetUrl = (file: string): string => new URL(file, new URL(ROOT, window.location.href)).href;
 
 export async function fetchBitmap(file: string): Promise<ImageBitmap> {
-    const res = await fetch(assetUrl(file));
+    const res = await ask(assetUrl(file));
     if (!res.ok) throw new Error(`${file}: HTTP ${res.status}`);
     return createImageBitmap(await res.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
 }
