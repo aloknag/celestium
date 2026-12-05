@@ -15,12 +15,13 @@ const browser = await chromium.launch({ channel: 'msedge', headless: true });
 async function open(path, { w = 1280, h = 800 } = {}) {
     const ctx = await browser.newContext({ viewport: { width: w, height: h } });
     const page = await ctx.newPage();
-    const errors = [], warnings = [], requests = [];
+    const errors = [], warnings = [], requests = [], log = [];
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); if (m.type() === 'warning') warnings.push(m.text()); });
     page.on('pageerror', (e) => errors.push(e.message));
-    page.on('request', (r) => requests.push(r.url().replace(BASE, '')));
+    page.on('request', (r) => { requests.push(r.url().replace(BASE, '')); log.push(`asked ${r.url().replace(BASE, '')}`); });
+    page.on('requestfinished', (r) => log.push(`got ${r.url().replace(BASE, '')}`));
     await page.goto(BASE + path, { waitUntil: 'load' });
-    return { ctx, page, errors, warnings, requests };
+    return { ctx, page, errors, warnings, requests, log };
 }
 const preloads = (page) => page.evaluate(() => [...document.querySelectorAll('link[rel="modulepreload"], link[rel="preload"]')].map((l) => `${l.rel} ${new URL(l.href).pathname}`));
 const menuLinks = async (page) => { await page.click('[data-sky="menu-button"]'); await page.waitForTimeout(400); const got = await page.evaluate(() => [...document.querySelectorAll('#sky-menu a')].map((a) => a.getAttribute('href')).filter((h) => h.startsWith('/'))); await page.keyboard.press('Escape'); return got.join(' '); };
@@ -28,15 +29,15 @@ const gpuAsset = (u) => /\/(tex|data)\//.test(u);
 
 // 1. No switch in the URL: the GPU sky, with its chunk hinted and the manifest and Earth map asked for with the page.
 {
-    const { ctx, page, errors, warnings, requests } = await open('/?intro=0&tour=0');
+    const { ctx, page, errors, warnings, requests, log } = await open('/?intro=0&tour=0');
     const ready = await page.waitForSelector('canvas[data-gl-ready="1"]', { timeout: 60000 }).then(() => true, () => false);
     await page.waitForTimeout(4000);                         // Chrome warns about an unused preload a few seconds after load
     const links = await preloads(page);
     check('/: the GPU sky, no URL switch', ready && (await page.locator('[data-sky="frames"]').count()) === 1);
     check('/: preload hints for the GPU chunk and its stylesheet', links.some((l) => /^modulepreload \/assets\/index-/.test(l)) && links.some((l) => /^preload .*\.css$/.test(l)), links.join(' | '));
-    const first = (re) => requests.findIndex((u) => re.test(u));
-    const [map, manifest, entry] = [first(/\/tex\/2k\/earthDay/), first(/\/tex\/manifest\.json/), first(/\/assets\/index-.*\.js/)];
-    check('/: the manifest and the Earth map are asked for before the main script', map >= 0 && manifest >= 0 && map < entry && manifest < entry, `${manifest} ${map} ${entry}`);
+    const when = (re) => log.findIndex((e) => re.test(e));
+    const [map, manifest, script] = [when(/^asked \/tex\/2k\/earthDay/), when(/^asked \/tex\/manifest\.json/), when(/^got \/assets\/index-.*\.js/)];
+    check('/: the manifest and the Earth map are asked for before the main script has arrived', map >= 0 && manifest >= 0 && map < script && manifest < script, `${manifest} ${map} ${script}`);
     const unused = warnings.filter((w) => /preload/i.test(w));
     check('/: every preload is used', unused.length === 0, unused.join(' | ').slice(0, 300));
     const twice = requests.filter((u, i) => /\/(assets|tex)\//.test(u) && requests.indexOf(u) !== i);
