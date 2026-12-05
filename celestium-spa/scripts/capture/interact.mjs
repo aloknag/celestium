@@ -1,8 +1,8 @@
 // Interaction checks for the GPU landing, driven through Edge with real pointer events, plus the frames for the
 // evidence sheets: scrub (8 frames while dragging the Earth, then the snap back), tilt (the Dial-to-Stand orbit),
 // the ignition (a frame every 350 ms), the frame chips, double-tap reset, the planets (Wave B: where they are, the Menu's
-// Wanderers, the highlight, YEAR, mirrored, keyboard, a phone), My Sky (Wave C), System (Wave D), reduced motion, and the Instrument (Wave E): its values and, over the sky, its dial. Wallpaper mode (?wallpaper=1) last.
-//   node scripts/capture/interact.mjs [--base http://localhost:5199] [--out ../docs/capture/t6] [--only ignition,scrub,tilt,frozen,menu,keys,tour,moon,credits,planets,title,mysky,system,reduced,instrument,stage,wallpaper]
+// Wanderers, the highlight, YEAR, mirrored, keyboard, a phone), My Sky (Wave C), System (Wave D), reduced motion, and the Instrument (Wave E): its values and, over the sky, its dial. Wallpaper mode (?wallpaper=1) and its retry after a slow moment last.
+//   node scripts/capture/interact.mjs [--base http://localhost:5199] [--out ../docs/capture/t6] [--only ignition,scrub,tilt,frozen,menu,keys,tour,moon,credits,planets,title,mysky,system,reduced,instrument,stage,wallpaper,retry]
 // Prints PASS / FAIL per check and exits 1 if any failed. Stills go to the out folder (gitignored).
 import { chromium } from 'playwright-core';
 import * as Astronomy from 'astronomy-engine';
@@ -1819,6 +1819,82 @@ if (want('wallpaper')) {
         const c = await controls(page);
         check(`wallpaper, ${name}: no controls, and the one view stays`, c.length === 0 && (await page.evaluate(() => location.pathname)) === path0 && errors.length === 0, `${path0}; ${c.join(', ')} ${errors.join(' | ')}`);
         if (!script) check('wallpaper, ?gl=0: no GPU pictures or stars', !urls.some((u) => /\/tex\/|\.bin$/.test(u)), urls.filter((u) => /\/tex\/|\.bin$/.test(u)).join(' '));
+        await ctx.close();
+    }
+}
+
+// A slow moment (a game, a video call) trips the 20 fps watchdog. The wallpaper tries the GPU sky again after 5 minutes,
+// then 10 if it was slow again soon after; the sky page stays on the 2D sky. Frames are slowed by a busy wait on the
+// real clock (captured before Playwright's fake one goes in); the waits are jumped over with the fake one.
+if (want('retry')) {
+    const SLOW = () => {
+        window.__real = performance.now.bind(performance);
+        window.__slowly = () => {
+            window.__slow = true;
+            const hog = () => { if (!window.__slow) return; const t = window.__real(); while (window.__real() - t < 110) { /* a busy machine */ } requestAnimationFrame(hog); };
+            requestAnimationFrame(hog);
+        };
+        const live = (window.__glLive = {}), proto = WebGL2RenderingContext.prototype;
+        for (const kind of ['Texture', 'Buffer', 'Program', 'VertexArray', 'Framebuffer', 'Renderbuffer', 'Query']) {
+            const create = proto[`create${kind}`], remove = proto[`delete${kind}`];
+            proto[`create${kind}`] = function (...a) { const o = create.apply(this, a); if (o) live[kind] = (live[kind] ?? 0) + 1; return o; };
+            proto[`delete${kind}`] = function (o) { if (o) live[kind] = (live[kind] ?? 0) - 1; return remove.call(this, o); };
+        }
+    };
+    const state = (page) => page.evaluate(() => {
+        const c = document.querySelector('canvas[data-sky="gl"]');
+        return { gpu: c.style.display !== 'none' && c.dataset.glReady === '1' && c.style.opacity === '1', fallback: !!window.__celestium?.perf?.().fallback, live: JSON.stringify(window.__glLive) };
+    });
+    const until = async (page, test, ms = 30000) => { for (let t = 0; t < ms; t += 250) { if (test(await state(page))) return true; await wait(page, 250); } return false; };
+    const slowDown = async (page) => { if (!(await state(page)).gpu) return false; await page.evaluate(() => window.__slowly()); const fell = await until(page, (s) => !s.gpu && s.fallback); await page.evaluate(() => { window.__slow = false; }); return fell; };
+    const open = async (query) => {
+        const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+        const page = await ctx.newPage();
+        const errors = [];
+        page.on('pageerror', (e) => errors.push(e.message));
+        await page.addInitScript(SLOW);                          // first: it keeps the real clock
+        await page.clock.install({ time: new Date('2026-12-05T12:00:00Z') });
+        await page.goto(`${BASE}/?${query}`, { waitUntil: 'load' });
+        await until(page, (s) => s.gpu, 60000);
+        await wait(page, 4000);                                    // textures in, the grace period over
+        return { ctx, page, errors };
+    };
+    {
+        const { ctx, page, errors } = await open('wallpaper=1&views=float&perf=1');
+        const before = await state(page);
+        const cdp = await ctx.newCDPSession(page);
+        const dom = async () => { await cdp.send('HeapProfiler.collectGarbage'); const c = await cdp.send('Memory.getDOMCounters'); return `${c.nodes} nodes, ${c.jsEventListeners} listeners`; };
+        const domBefore = await dom();
+        check('retry: a slow moment sends the wallpaper to the 2D sky', await slowDown(page));
+        const left = Object.entries(JSON.parse((await state(page)).live)).filter(([, n]) => n !== 0);
+        check('retry: the GPU sky leaves no GPU object behind', left.length === 0, JSON.stringify(Object.fromEntries(left)));
+        await page.clock.fastForward(4 * 60_000 + 30_000);
+        await wait(page, 2000);
+        check('retry: it stays there for the 5 minutes', !(await state(page)).gpu);
+        await page.clock.fastForward(40_000);
+        check('retry: after 5 minutes the GPU sky is back', await until(page, (s) => s.gpu && !s.fallback));
+        await wait(page, 3000);
+        const back = await state(page);
+        const still = (live) => JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(live)).filter(([k]) => k !== 'Query')));   // the timer's queries pool on demand
+        check('retry: and holds as many GPU objects as before', still(back.live) === still(before.live), `${still(before.live)} / ${still(back.live)}`);
+        const domBack = await dom();
+        check('retry: and as many DOM nodes and listeners', domBack === domBefore, `${domBefore} / ${domBack}`);
+        await wait(page, 1000);
+        check('retry: slow again soon after, down again', await slowDown(page));
+        await page.clock.fastForward(5 * 60_000 + 10_000);
+        await wait(page, 2000);
+        check('retry: and now it waits longer: still 2D after 5 minutes', !(await state(page)).gpu);
+        await page.clock.fastForward(5 * 60_000);
+        check('retry: back after 10', await until(page, (s) => s.gpu && !s.fallback));
+        check('retry: no page errors', errors.length === 0, errors.join(' | '));
+        await ctx.close();
+    }
+    {
+        const { ctx, page } = await open('q=standard&perf=1&tour=0&intro=0');
+        const fell = await slowDown(page);
+        await page.clock.fastForward(60 * 60_000 + 10_000);
+        await wait(page, 5000);
+        check('retry: the sky page keeps its 2D sky, an hour later too', fell && !(await state(page)).gpu, `fell ${fell}`);
         await ctx.close();
     }
 }

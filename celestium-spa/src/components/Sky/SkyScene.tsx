@@ -12,6 +12,7 @@ import { buildStarfield, starCount } from '../../lib/starfield';
 import type { Starfield } from '../../lib/starfield';
 import { parseGlParams } from '../../lib/glParams';
 import { frameDue, WALLPAPER_FRAME_MS } from '../../lib/skyPacer';
+import type { WallpaperKit } from '../../lib/wallpaperKit';
 import { budgetRatio, screenScale } from '../../lib/wallpaperStage';
 import type { GlHandle } from '../../gl';
 import type { Stage } from '../../gl/stage';
@@ -69,7 +70,9 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl, instrument = fa
         let disposed = false;
         const glCanvas = glCanvasRef.current;
         const fixedMs = glParams.enabled ? glParams.fixedMs : null;   // ?t= freezes model time for deterministic stills
-        const fallback = (reason: string) => {
+        let kit: WallpaperKit | undefined;                            // ?wallpaper=1: its own chunk (lib/wallpaperKit.ts)
+        let cancelRetry: (() => void) | undefined;
+        const fallback = (reason: string, slow = false) => {
             glState = 'failed';
             if (glCanvas) glCanvas.style.display = 'none';
             gl?.dispose();
@@ -77,12 +80,19 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl, instrument = fa
             if (glControl) glControl.current = null;
             onGl?.(false);
             console.info(`Sky: GPU renderer off (${reason}), using Canvas 2D`);
+            // A wallpaper runs for days: after a slow moment it tries the GPU sky again (lib/wallpaperRetry.ts).
+            if (slow && kit) cancelRetry = kit.retryLater(() => {
+                glState = 'loading';
+                glStarted = false;
+                if (glCanvas) Object.assign(glCanvas.style, { display: '', opacity: '' });
+            });
         };
         const startGl = async () => {
             if (!glCanvas) return;
             try {
-                const [{ createGlRenderer }, kit] = await Promise.all([import('../../gl'), glParams.wallpaper ? import('../../gl/wallpaper').then(m => m.wallpaperKit) : undefined]);
+                const [{ createGlRenderer }, loaded] = await Promise.all([import('../../gl'), glParams.wallpaper ? import('../../gl/wallpaper').then(m => m.wallpaperKit) : undefined]);
                 if (disposed) return;
+                kit = loaded;
                 const handle = await createGlRenderer({
                     canvas: glCanvas,
                     host: glCanvas.parentElement ?? document.body,
@@ -222,6 +232,7 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl, instrument = fa
 
         return () => {
             disposed = true;
+            cancelRetry?.();
             cancelAnimationFrame(raf);
             ro.disconnect();
             gl?.dispose();

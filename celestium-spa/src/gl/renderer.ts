@@ -71,7 +71,7 @@ export interface GlOptions {
     canvas: HTMLCanvasElement;
     host: HTMLElement;                       // parent for the DOM labels and scrims
     params: GlParams;
-    onFallback: (reason: string) => void;    // the page should go back to Canvas 2D, for good
+    onFallback: (reason: string, slow?: boolean) => void;   // the page should go back to Canvas 2D, for good (a wallpaper retries after slow)
     onReady: () => void;                     // textures and stars are in: safe to reveal
     wallpaper?: WallpaperKit;                // ?wallpaper=1: its first view and layout (its own chunk)
 }
@@ -1057,7 +1057,7 @@ class Renderer implements GlHandle {
         this.publishBodies(s);
         const act = this.perf.frame(frame.dtMs, performance.now() - t0, performance.now(), this.scene.gpuMs());
         if (act.scale !== undefined) { this.renderScale = act.scale; this.applySize(); }
-        if (act.fallback) this.o.onFallback('slower than 20 fps for 5 s');
+        if (act.fallback) this.o.onFallback('slower than 20 fps for 5 s', true);
         this.perf.paint(performance.now());
 
         if (!this.ready && ((this.loaded.has('earthDay') && this.starsLoaded) || performance.now() - this.t0 > READY_TIMEOUT_MS)) {
