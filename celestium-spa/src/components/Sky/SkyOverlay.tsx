@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { constellationAtLongitude } from '../../lib/sky';
 import type { SkySnapshot } from '../../lib/sky';
 import { MODE_LABEL } from '../../lib/skyClock';
@@ -10,6 +10,7 @@ interface SkyOverlayProps {
     snapshot: SkySnapshot | null;
     mode: SkyMode;
     onModeChange: (m: SkyMode) => void;
+    menuExtra?: ReactNode;      // the GPU landing's part of the Menu (settings, keys, credits)
 }
 
 const DATE_FMT = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
@@ -29,12 +30,13 @@ const FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outli
 //  - From 768 px: wordmark and readout in the top-left corner, rhythm controls bottom-right.
 // The wordmark doubles as the mode badge: "Live sky" in NOW, "Simulated" while DAY / MONTH / YEAR run.
 // Text blocks are plain text (no live regions): they refresh ~8 Hz and would flood a screen reader.
-export function SkyOverlay({ snapshot, mode, onModeChange }: SkyOverlayProps): ReactElement {
+export function SkyOverlay({ snapshot, mode, onModeChange, menuExtra }: SkyOverlayProps): ReactElement {
     const clock = snapshot ? formatClock(snapshot.dayFrac) : null;
     const frozen = snapshot?.frozen ?? false;
     const name = (lon: number | undefined) => (lon === undefined ? '—' : titleCase(constellationAtLongitude(lon)));
-    const simulated = mode === 'day' || mode === 'month' || mode === 'year';
-    const status = mode === 'now' ? 'Live sky' : mode === 'pause' ? 'Paused' : 'Simulated';
+    const scrubbed = snapshot?.simulated ?? false;
+    const simulated = mode === 'day' || mode === 'month' || mode === 'year' || scrubbed;
+    const status = mode === 'now' && !scrubbed ? 'Live sky' : mode === 'pause' || snapshot?.paused ? 'Paused' : 'Simulated';
 
     return (
         <div className="pointer-events-none absolute inset-0 z-10">
@@ -64,7 +66,7 @@ export function SkyOverlay({ snapshot, mode, onModeChange }: SkyOverlayProps): R
             </div>
 
             <div data-sky="menu" className="absolute right-4 top-3.5 md:right-6 md:top-[18px]">
-                <SkyMenu />
+                <SkyMenu extra={menuExtra} />
             </div>
 
             <p

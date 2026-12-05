@@ -13,6 +13,7 @@ export interface SkyFrame {
     showYou: boolean;      // false while the daily wheel is pinned (MONTH / YEAR)
     twinkleT: number;      // seconds; 0 freezes the twinkle (reduced motion)
     starfield: Starfield;  // already trimmed to starCount(w, h)
+    fade?: number;         // 0..1: opacity of the ring, bodies and labels (stars stay); only the GPU hand-over sets it
     cx: number;            // dial centre, CSS px; from dialLayout
     cy: number;
     rz: number;            // ecliptic ring radius, CSS px; from dialLayout
@@ -63,7 +64,7 @@ function drawLit(ctx: CanvasRenderingContext2D, x: number, y: number, r: number,
 
 export function drawSky(ctx: CanvasRenderingContext2D, view: { w: number; h: number }, frame: SkyFrame): void {
     const { w, h } = view;
-    const { sky, meridianLon, showYou, twinkleT, starfield, cx, cy, rz } = frame;
+    const { sky, meridianLon, showYou, twinkleT, starfield, cx, cy, rz, fade } = frame;
     const rSky = Math.hypot(Math.max(cx, w - cx), Math.max(cy, h - cy)); // reach the farthest corner
     const ang = (lon: number) => screenAngle(lon, meridianLon);
 
@@ -94,6 +95,8 @@ export function drawSky(ctx: CanvasRenderingContext2D, view: { w: number; h: num
             ctx.fillStyle = `rgba(234,240,255,${o * 0.1})`; ctx.fill();
         }
     }
+
+    if (fade !== undefined) ctx.globalAlpha = fade;
 
     // ---- ecliptic ring: 13 IAU sectors ----
     ctx.beginPath(); ctx.arc(cx, cy, rz, 0, TAU);
@@ -146,4 +149,6 @@ export function drawSky(ctx: CanvasRenderingContext2D, view: { w: number; h: num
         ctx.beginPath(); ctx.arc(yp.x, yp.y, 2.4, 0, TAU);
         ctx.fillStyle = '#fff'; ctx.fill();
     }
+
+    if (fade !== undefined) ctx.globalAlpha = 1;
 }

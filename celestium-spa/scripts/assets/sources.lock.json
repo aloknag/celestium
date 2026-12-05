@@ -1,0 +1,46 @@
+{
+  "files": {
+    "earth-day/world.topo.bathy.200408.3x5400x2700.jpg": {
+      "sha256": "f76d7b94445e8975a755c849ddaa93ed07b7e01118fb0b7e6bc5546a68c18d5c",
+      "bytes": 2308163,
+      "url": "https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/august/world.topo.bathy.200408.3x5400x2700.jpg",
+      "date": "2026-11-27"
+    },
+    "earth-lights/BlackMarble_2016_3km.jpg": {
+      "sha256": "230aac448ae68c358be433dd518888cccb3a85ccf66f7b44326441c324ad6725",
+      "bytes": 8106233,
+      "url": "https://assets.science.nasa.gov/content/dam/science/esd/eo/images/imagerecords/144000/144898/BlackMarble_2016_3km.jpg",
+      "date": "2026-11-27"
+    },
+    "milkyway/eso0932a.jpg": {
+      "sha256": "60400c92c54b7c1bd12299c69e83b16e5b6256e7dabacc478c021758ecd28179",
+      "bytes": 8228817,
+      "url": "https://cdn.eso.org/images/large/eso0932a.jpg",
+      "date": "2026-11-27"
+    },
+    "bsc5p/bsc5p.vot": {
+      "sha256": "8861fd450f0f476b6bd374d39a9861b65e0e20211151e7ef4d083f3336d0b145",
+      "bytes": 322452,
+      "url": "https://heasarc.gsfc.nasa.gov/xamin/vo/tap/sync?REQUEST=doQuery&LANG=ADQL&QUERY=SELECT%20hr%2C%20ra%2C%20dec%2C%20vmag%2C%20bv_color%20FROM%20bsc5p",
+      "date": "2026-11-27"
+    },
+    "basis-js/basis_transcoder.js": {
+      "sha256": "8478b5b6d6b74e7d3082b89f6417321d8d1dc0307f2b30d4484bb11b441696a1",
+      "bytes": 57529,
+      "url": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/basis/basis_transcoder.js",
+      "date": "2026-11-27"
+    },
+    "basis-wasm/basis_transcoder.wasm": {
+      "sha256": "6cf17dc889352c42e9acf8897107978d127005fe3386c36a0e3845e27967630a",
+      "bytes": 527333,
+      "url": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/basis/basis_transcoder.wasm",
+      "date": "2026-11-27"
+    },
+    "moon-wac/tiles": {
+      "sha256": "1177b8cf758821dcd8ad7e102861a69e5a8bb98293887a3a5df324252638d627",
+      "bytes": 128,
+      "url": "https://trek.nasa.gov/tiles/Moon/EQ/LRO_WAC_Mosaic_Global_303ppd_v02/1.0.0//default/default028mm/3/{row}/{col}.jpg",
+      "date": "2026-11-27"
+    }
+  }
+}

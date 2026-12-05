@@ -3,6 +3,7 @@ module.exports = {
     content: [
         "./index.html",
         "./src/**/*.{js,ts,jsx,tsx}",
+        "!./src/gl/**",          // the GPU landing's classes come from src/gl/gl.css (tailwind.gl.config.cjs), in the lazy chunk
     ],
     theme: {
         extend: {

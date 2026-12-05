@@ -1,0 +1,32 @@
+/* The utilities the GPU landing's own components use (labels, Menu rows, perf box). Imported by the lazy chunk's
+   entry, so Vite ships it as an async stylesheet: visitors without ?gl=1 never download it. */
+@config "../../tailwind.gl.config.cjs";
+@tailwind utilities;
+
+/* My Sky's line of words (gl/labels.ts): above the frame chips, wherever they are. lib/skyOverlayModel.ts mySkyNoteRect mirrors it. */
+.gl-root .sky-note {
+    @apply pointer-events-none absolute bottom-[142px] left-1/2 z-[5] w-[min(92vw,340px)] -translate-x-1/2 whitespace-pre-line text-center font-sky-mono text-[11px] leading-[15px] tracking-[0.08em] text-night-dim [text-shadow:0_0_8px_rgba(3,5,12,0.95)];
+}
+@media (min-width: 768px) {
+    .gl-root .sky-note { @apply bottom-[68px] left-7 translate-x-0 text-left; }
+}
+@media (max-height: 479.98px) {
+    .gl-root .sky-note { @apply bottom-[48px]; }
+}
+
+/* The Instrument's Menu marks the page you are on. */
+.gl-root #sky-menu [aria-current='page'] {
+    @apply text-night-sun;
+}
+
+/* The coordinate line's rolling digits (instrument/Rolling.tsx): a transform only, so the compositor runs it. */
+.gl-root .digit { display: block; position: relative; }
+.gl-root .digit[data-prev] { animation: digit-roll 0.22s ease-out; }
+.gl-root .digit[data-prev]::before { content: attr(data-prev); position: absolute; left: 0; right: 0; bottom: 100%; }
+@keyframes digit-roll { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .gl-root .digit[data-prev] { animation: none; } }
+
+/* The Instrument lights up in sequence (instrument/style.ts ignite sets the delays). */
+.gl-root .ignite { animation: ignite 0.8s ease-out both; }
+@keyframes ignite { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .gl-root .ignite { animation: none; } }

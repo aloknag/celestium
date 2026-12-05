@@ -2,6 +2,9 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
+import { GPU_BY_DEFAULT } from './src/lib/glDefault'
+import { gpuPreload } from './vite-plugins/gpuPreload'
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
@@ -23,7 +26,9 @@ export default defineConfig({
           }
         ]
       }
-    })
+    }),
+    // preload hints for the GPU sky's first view, only once it is the default
+    ...(GPU_BY_DEFAULT ? [gpuPreload()] : []),
   ],
   server: {
     allowedHosts: true
