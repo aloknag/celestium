@@ -130,15 +130,10 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl, instrument = fa
         const ro = new ResizeObserver(resize);
         ro.observe(canvas);
         resize();
-        // A wallpaper moved to another monitor: the scale or the device ratio can change while its stage keeps its size.
-        let ratioQuery: MediaQueryList | null = null;
-        const onRatio = () => { watchRatio(); resize(); };
-        const watchRatio = () => {
-            ratioQuery?.removeEventListener('change', onRatio);
-            ratioQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
-            ratioQuery.addEventListener('change', onRatio);
-        };
-        if (wallpaper) { window.addEventListener('resize', resize); watchRatio(); }
+        // A wallpaper moved to another monitor: the window or the device ratio can change while its stage, which the
+        // observer watches, keeps its size. Compared on each frame drawn (not every change fires an event).
+        const windowNow = () => `${window.innerWidth}x${window.innerHeight}@${window.devicePixelRatio}`;
+        let windowSeen = windowNow();
 
         const capMs = glParams.wallpaper ? WALLPAPER_FRAME_MS : 0;                     // the wallpaper draws at most 30 a second
         const skyOnGpu = memoByTime(skyAt);                                            // once the GPU draws the sky, Sun and Moon are asked for only every quarter second
@@ -156,6 +151,7 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl, instrument = fa
             const dtMs = ts - last;
             if (!frameDue(dtMs, capMs)) { raf = requestAnimationFrame(frame); return; }
             last = ts;
+            if (wallpaper && windowNow() !== windowSeen) { windowSeen = windowNow(); resize(); }
             const staged = instrumentRef.current;                  // the Instrument shows now, like its numbers
             const m = staged ? 'now' : modeRef.current;
             modelMs = stepModelTime(modelMs, dtMs, m, staged ? Date.now() : fixedMs ?? Date.now());
@@ -228,8 +224,6 @@ export function SkyScene({ mode, reduced, onSnapshot, glControl, instrument = fa
             disposed = true;
             cancelAnimationFrame(raf);
             ro.disconnect();
-            window.removeEventListener('resize', resize);
-            ratioQuery?.removeEventListener('change', onRatio);
             gl?.dispose();
             gl = null;
             if (glControl) glControl.current = null;
