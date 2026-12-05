@@ -10,7 +10,33 @@ Planetary OS
 ## 🔭 The Mission
 **Celestium** is a rejection of the Gregorian Calendar. It is a spatially-aware coordinate system that replaces arbitrary political labels (Monday, January, 12:00 PM) with raw astronomical telemetry.
 
-It functions as a **Heads-Up Display (HUD)** for the Earth's position in the cosmos, rendering time as 3D geometry rather than a linear sequence.
+It shows where the Earth is: first the sky itself, then an instrument that reads that position as coordinates.
+
+---
+
+## 🌌 What You See
+
+| Page | What it is |
+| :--- | :--- |
+| `/` | **The sky.** The Sun, the Moon and the 13 constellations as they stand now, said in one plain sentence. Play a day, a month or a year. |
+| `/cosmos` | **The instrument.** The coordinate vector below, live. |
+| `/help` | **The manifesto.** The reasoning and the science. |
+
+### The immersive sky (`?gl=1`, opt-in for now)
+
+A WebGL2 rendering of the same sky, with the five naked-eye planets and five views:
+
+* **Float** (the Earth spins under fixed stars), **Stand** (your place stays put and the sky wheels around it) and **Dial** (straight down on the ecliptic, like a clock face).
+* **My Sky**: the ecliptic overhead from where you stand, with your horizon. Your location is asked only if you tap "Use my location", and is not stored.
+* **System**: the same sky seen from the Sun.
+
+Drag the Earth to turn time; let go and it eases back to now. Keys: ← → turn time, Space holds the moment, N returns to now, M opens the menu, Shift + arrows look around in My Sky and System.
+
+With `?gl=1`, `/cosmos` is the redone instrument laid over that same sky: the coordinate line, the calendar arc beside the true Sun, the sector, the observer, the next event, the Moon and tides. `/help` is the manifesto in the same look. Where WebGL2 cannot run, the 2D sky and a flat dial take over.
+
+The immersive sky becomes the default with one constant (`GPU_BY_DEFAULT` in `celestium-spa/src/lib/glDefault.ts`, off today). Then no flag is needed, and `?gl=0` gives the 2D sky and the flat instrument.
+
+Every picture and star list is served by the app itself. Credits are in the menu and in [`docs/ASSETS.md`](docs/ASSETS.md).
 
 ---
 
@@ -56,9 +82,10 @@ We utilize the **IAU Constellation Boundaries**. The visualizer renders a dynami
 ## 🛠️ Tech Stack
 
 * **Core:** React 19 + TypeScript + Vite
-* **Styling:** Tailwind CSS (Dark Mode / Neon / Glassmorphism)
-* **Math:** `suncalc` (Astronomical calculations), `luxon` (Time math)
-* **Animation:** Framer Motion (Smooth vector transitions)
+* **Sky:** Canvas 2D; raw WebGL2 (no 3D library) for the immersive views
+* **Math:** `astronomy-engine` and `suncalc` (astronomy), `luxon` (time)
+* **Styling:** Tailwind CSS
+* **Animation:** Framer Motion on today's pages, CSS on the redone ones
 * **State:** Zustand
 * **PWA:** Fully installable as a mobile app.
 
@@ -66,45 +93,34 @@ We utilize the **IAU Constellation Boundaries**. The visualizer renders a dynami
 
 ## 🚀 Installation
 
-1.  **Clone the frequency:**
-    ```bash
-    git clone [https://github.com/your-username/celestium-spa.git](https://github.com/your-username/celestium-spa.git)
-    cd celestium-spa
-    ```
+The app lives in `celestium-spa/`.
 
-2.  **Install modules:**
-    ```bash
-    npm install
-    ```
-
-3.  **Initialize local server:**
-    ```bash
-    npm run dev
-    ```
-
-4.  **Build for deployment:**
-    ```bash
-    npm run build
-    ```
+```bash
+git clone <this repository>
+cd celestium/celestium-spa
+npm ci
+npm run dev      # development server: open the printed URL
+npm run test     # Vitest
+npm run lint
+npm run build    # typecheck, then the production build
+npm run preview  # serve that build
+```
 
 ---
 
 ## 📂 Project Structure
 
 ```text
-src/
+celestium-spa/src/
+├── App.tsx                 // Router: / (sky), /cosmos (instrument), /help (manifesto)
+├── pages/                  // Landing (the sky), Dashboard and Help (today's instrument and manifesto)
 ├── components/
-│   ├── HUD/
-│   │   ├── Visualizer.tsx    // The SVG Ring System & Star Map
-│   │   └── SidePanel.tsx     // Telemetry & Controls
-│   └── common/               // UI Primitives (SlotCounter, etc.)
-├── hooks/
-│   ├── useCelestium.ts       // Main Controller
-│   ├── useRotation.ts        // True Solar Math Engine
-│   └── useGeolocation.ts     // Sensor Logic
-├── lib/
-│   └── astronomy.ts          // Constants (Aeon, Equinox Tables)
-├── pages/
-│   ├── Dashboard.tsx         // Main Clock Interface
-│   └── Help.tsx              // The Scientific Manifesto
-└── App.tsx                   // Router Hub
+│   ├── Sky/                // The 2D sky: canvas, readout, menu
+│   ├── HUD/                // Today's instrument: the SVG ring, star map and panels
+│   └── common/             // SlotCounter and friends
+├── gl/                     // The immersive sky, a separate chunk loaded only when asked for
+│   └── instrument/         // The redone instrument and manifesto
+├── hooks/                  // The coordinates: useCelestium and one hook per quantity
+├── lib/                    // Pure, tested maths: sky, camera, planets, System, layout; astronomy.ts holds the constants
+└── store/                  // Mode and focus
+```
