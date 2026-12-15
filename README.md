@@ -91,12 +91,12 @@ The Earth's orbit is not a perfect integer (~365.24 days). A circle is 360°.
 Celestium runs a perfect 360-degree cycle. When the **Solar Arc (α)** exceeds 360:
 
 * The system enters the **Null Interval**.
-* The Visualizer turns **RED**.
+* The dial's ring and the α readout turn **RED** (the arc has no value).
 * The Solar Arc reads `NULL`.
 * Society enters a period of calibration until the physical Vernal Equinox resets the cycle to 000°.
 
 ### 3. The Star Map
-We utilize the **IAU Constellation Boundaries**. The visualizer renders a dynamic ring showing exactly which constellation is currently behind the Sun (e.g., Sagittarius, Ophiuchus).
+We utilize the **IAU Constellation Boundaries**. The dial renders a dynamic ring showing exactly which constellation is currently behind the Sun (e.g., Sagittarius, Ophiuchus).
 
 ---
 
@@ -106,7 +106,7 @@ We utilize the **IAU Constellation Boundaries**. The visualizer renders a dynami
 * **Sky:** Canvas 2D; raw WebGL2 (no 3D library) for the immersive views
 * **Math:** `astronomy-engine` and `suncalc` (astronomy), `luxon` (time)
 * **Styling:** Tailwind CSS
-* **Animation:** Framer Motion on today's pages, CSS on the redone ones
+* **Animation:** Framer Motion in the 2D sky and the original HUD, CSS on the redone pages
 * **State:** Zustand
 * **PWA:** Fully installable as a mobile app.
 
@@ -134,10 +134,10 @@ npm run preview  # serve that build
 ```text
 celestium-spa/src/
 ├── App.tsx                 // Router: / (sky), /cosmos (instrument), /help (manifesto)
-├── pages/                  // Landing (the sky), Dashboard and Help (today's instrument and manifesto)
+├── pages/                  // Landing (the sky); Dashboard and Help (the original HUD and manifesto, no longer routed)
 ├── components/
 │   ├── Sky/                // The 2D sky: canvas, readout, menu
-│   ├── HUD/                // Today's instrument: the SVG ring, star map and panels
+│   ├── HUD/                // The original HUD, no longer routed: the SVG ring, star map and panels
 │   └── common/             // SlotCounter and friends
 ├── gl/                     // The immersive sky, a separate chunk loaded only when asked for
 │   └── instrument/         // The redone instrument and manifesto
