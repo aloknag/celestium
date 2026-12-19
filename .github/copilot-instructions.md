@@ -69,7 +69,7 @@ If you create a plan (TODOs), include a short section listing the Playwright MCP
 - Styling is Tailwind-first; use the existing Celestium palette tokens from `tailwind.config.cjs`:
   - `bg-celestium-bg`, `text-celestium-text`, `text-celestium-dim`, `text-celestium-accent`, `text-celestium-null`.
 - Reuse the existing glow utility where relevant: `.glow-text` is defined in `src/index.css`.
-- Outside `src/gl/`, motion/animation is done with Framer Motion (e.g. `src/components/common/SlotCounter.tsx`). Prefer matching those patterns instead of introducing new animation libraries. The redone pages under `src/gl/` (the Instrument, the Manifesto, the GPU sky) animate with CSS.
+- Outside `src/gl/`, motion/animation is done with Framer Motion (e.g. `src/components/common/SlotCounter.tsx`). Prefer matching those patterns instead of introducing new animation libraries. The DOM UI under `src/gl/` (the Instrument, the Manifesto, the Menu) animates with CSS; the GPU scene itself is drawn and animated in JavaScript by a `requestAnimationFrame` loop (`SkyScene.tsx`, `gl/renderer.ts`).
 - The sky is raw WebGL2 in `src/gl/` (lazy chunk) with a Canvas 2D fallback in `src/components/Sky/`; the Instrument's dial is `src/gl/instrument/FlatDial.tsx`. Keep pure math in `src/lib/`, tested. The original HUD's SVG `Visualizer` (`src/components/HUD/`) is unrouted.
 
 ## TypeScript/lint expectations
