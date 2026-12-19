@@ -39,7 +39,8 @@ change at human timescales). Only α, λ, ρ are computed live.
 ## Architecture & data flow
 
 - `App.tsx` is a thin React Router shell: `/` → `Landing` (the Living Sky),
-  `/cosmos` → `Dashboard` (the HUD), `/help` → `Help`, `*` → redirect home. On the new pages (`newPages()` in
+  `/cosmos` → `Dashboard` (the original HUD), `/help` → `Help`, `*` → redirect home: those two routes apply only while
+  `GPU_BY_DEFAULT` is false, so today they are dead code (even `?gl=0` gets the new pages). On the new pages (`newPages()` in
   `lib/glParams.ts`: `?gl=1`, or every visit once the switch is on), `/` and `/cosmos` are one page (the landing, with
   the Instrument over its sky) and `/help` is the restyled Manifesto: see The Instrument and The switch below.
 - **`useCelestium()` (`src/hooks/useCelestium.ts`) is the orchestrator.** It
@@ -59,9 +60,9 @@ change at human timescales). Only α, λ, ρ are computed live.
 - **State is intentionally minimal.** The Zustand store (`src/store/store.ts`)
   holds only `mode` (`STANDARD | TRUE_SOLAR`) and `focusedSector` (which part of
   the God String the user has highlighted). Everything else is derived in hooks.
-- Presentation: `pages/Dashboard.tsx` composes the HUD; `components/HUD/`
-  (`Visualizer.tsx` = SVG ring + star map, `SidePanel.tsx`, `RightPanel.tsx`);
-  `components/common/SlotCounter.tsx` = animated digit roller.
+- Presentation, original HUD (unrouted since the switch; kept for reference and as the fallback if the switch goes off):
+  `pages/Dashboard.tsx` composes it; `components/HUD/` (`Visualizer.tsx` = SVG ring + star map, `SidePanel.tsx`,
+  `RightPanel.tsx`); `components/common/SlotCounter.tsx` = animated digit roller. The live pages are in `src/gl/`.
 - **Living Sky landing (`/`)** is a geocentric model of the sky (spec:
   `docs/prd/living-sky.md`, plan: `docs/plans/living-sky-landing.md`). It
   deliberately does **not** use `useCelestium()` — that stack is wall-clock-only
@@ -238,11 +239,11 @@ against a running dev server (see checklist below).
   `tailwind.config.cjs`: `bg-celestium-bg`, `text-celestium-text`,
   `text-celestium-dim`, `text-celestium-accent`, `text-celestium-null`. Reuse the
   `.glow-text` utility in `src/index.css`.
-- Animation is Framer Motion only — match existing patterns in
+- Animation outside `src/gl/` is Framer Motion only — match existing patterns in
   `components/common/SlotCounter.tsx` and `components/HUD/*`; don't add other
-  animation libs. The exception is the redone pages under `src/gl/`, which animate
+  animation libs. The redone pages under `src/gl/` (the live Instrument and Manifesto) animate
   with CSS (see The Instrument).
-- The Visualizer is SVG; keep geometry math inside the component and pass
+- The original HUD's Visualizer (unrouted) is SVG; keep geometry math inside the component and pass
   primitive props (`solarArc`, `rotation`, `lunarPhase`, `isNull`).
 - PWA is configured via `vite-plugin-pwa` in `vite.config.ts` (manifest +
   autoUpdate); change icons/manifest there.
@@ -250,15 +251,15 @@ against a running dev server (see checklist below).
 ### Playwright MCP smoke-test checklist
 
 After UI changes, verify the relevant subset:
-1. Dashboard (`/cosmos`) renders, no console errors, HUD visible.
+1. Instrument (`/cosmos`) renders, no console errors, coordinate line and dial visible.
 2. God String legible (AEON/EPOCH/ARC/PHASE/ROTATION + punctuation).
-3. ISO ⇄ TRUE_SOLAR toggle updates the protocol badge without crashing.
-4. ISO uninitialized state: LAT/LON labels readable, values show placeholder.
+3. Civil ⇄ TRUE SOLAR toggle updates the observer panel without crashing.
+4. Civil uninitialized state: Latitude/Longitude labels readable, values show placeholder.
 5. Geolocation flow: status text changes when location requested.
-6. Visualizer ring + constellations stay visible when not focused.
+6. Dial ring + constellations stay visible when not focused.
 7. Responsive: desktop (e.g. 1280×800) doesn't overflow vertically.
 8. Typography: sans labels, mono numbers, no font-flash layout break.
-9. Landing (`/`): canvas renders, NOW/DAY/MONTH/YEAR controls work (from 768 px;
+9. Landing (`/` GPU sky; `/?gl=0` Canvas 2D): canvas renders, NOW/DAY/MONTH/YEAR controls work (from 768 px;
    hidden on phones), Menu opens and closes, no console
    errors, no HUD scanlines/grain, no overlap between overlay blocks at 320×568, and
    the ring clears the text at 1280×800 with the longest sentence (Sun, Moon and
